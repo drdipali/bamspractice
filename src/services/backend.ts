@@ -385,6 +385,12 @@ export function buildChaptersFromSummary(
 
   // 2. Apply summary counts onto base chapters
   Object.entries(summary).forEach(([rawTag, counts]) => {
+    const lowerRaw = rawTag.toLowerCase();
+    // Strictly exclude any question or chapter whose chapter_mapping contains "Uncategorized" or "Needs Review"
+    if (lowerRaw.includes('uncategorized') || lowerRaw.includes('needs review')) {
+      return;
+    }
+
     const normKey = normalizeChapterLookupKey(rawTag);
     let target: Chapter | undefined =
       chapterMap[rawTag] ||
@@ -456,6 +462,12 @@ export function buildChaptersFromSummary(
 
   // 3. Append any custom admin chapters outside standard syllabus
   Object.entries(extraChaptersMap).forEach(([customKey, counts], idx) => {
+    const lowerKey = customKey.toLowerCase();
+    // Strictly exclude any custom chapter mapped to Uncategorized or Needs Review
+    if (lowerKey.includes('uncategorized') || lowerKey.includes('needs review')) {
+      return;
+    }
+
     const parts = customKey.split('>').map((p) => p.trim());
     let sam = 'Custom Subjects';
     let sth = 'General';
@@ -492,6 +504,10 @@ export function buildChaptersFromSummary(
         (q as any).chapter_mapping ||
         String(q.ch || '')
       ).trim();
+      const lower = rawTag.toLowerCase();
+      if (lower.includes('uncategorized') || lower.includes('needs review')) {
+        return;
+      }
       const normKey = normalizeChapterLookupKey(rawTag);
       const target = chapterMap[normKey] || chapterMap[rawTag];
       if (target) {
@@ -505,7 +521,20 @@ export function buildChaptersFromSummary(
     });
   }
 
-  return baseChapters;
+  // Ensure returned chapters strictly exclude any Uncategorized or Needs Review entry
+  return baseChapters.filter((c) => {
+    const samLower = (c.sam || '').toLowerCase();
+    const sthLower = (c.sth || '').toLowerCase();
+    const nameLower = (c.name || '').toLowerCase();
+    return (
+      !samLower.includes('uncategorized') &&
+      !samLower.includes('needs review') &&
+      !sthLower.includes('uncategorized') &&
+      !sthLower.includes('needs review') &&
+      !nameLower.includes('uncategorized') &&
+      !nameLower.includes('needs review')
+    );
+  });
 }
 
 /**
@@ -520,6 +549,10 @@ export function buildChaptersFromQuestions(cloudQuestions: Question[]): Chapter[
       String(q.ch || '')
     ).trim();
     if (!rawTag) return;
+    const lower = rawTag.toLowerCase();
+    if (lower.includes('uncategorized') || lower.includes('needs review')) {
+      return;
+    }
     if (!summary[rawTag]) {
       summary[rawTag] = { verifiedCount: 0, totalCount: 0 };
     }
@@ -1509,7 +1542,21 @@ class BackendService {
     if (!force) {
       const cached = await getCachedChapterSummary();
       if (cached && Object.keys(cached).length > 0) {
-        return cached;
+        // Sanitize cache to exclude any legacy uncategorized or needs review entries
+        let hasUncategorized = false;
+        const cleanCached: ChapterCountsSummary = {};
+        for (const [k, v] of Object.entries(cached)) {
+          const lower = k.toLowerCase();
+          if (lower.includes('uncategorized') || lower.includes('needs review')) {
+            hasUncategorized = true;
+          } else {
+            cleanCached[k] = v;
+          }
+        }
+        if (hasUncategorized) {
+          await setCachedChapterSummary(cleanCached).catch(() => {});
+        }
+        return cleanCached;
       }
     }
 
@@ -1525,6 +1572,11 @@ class BackendService {
           data.forEach((row: any) => {
             const rawTag = (row.chapter_mapping || row.chapterName || row.ch || '').trim();
             if (!rawTag) return;
+            const lowerTag = rawTag.toLowerCase();
+            // Strictly exclude any question or chapter whose chapter_mapping contains "Uncategorized" or "Needs Review"
+            if (lowerTag.includes('uncategorized') || lowerTag.includes('needs review')) {
+              return;
+            }
             if (!summary[rawTag]) summary[rawTag] = { verifiedCount: 0, totalCount: 0 };
             summary[rawTag].totalCount++;
             if (row.is_chapter_verified || row.is_manually_verified) {
@@ -1545,6 +1597,11 @@ class BackendService {
       this.questions.forEach((q) => {
         const rawTag = (q.chapterName || (q as any).chapter_mapping || String(q.ch || '')).trim();
         if (!rawTag) return;
+        const lowerTag = rawTag.toLowerCase();
+        // Strictly exclude any question or chapter whose chapter_mapping contains "Uncategorized" or "Needs Review"
+        if (lowerTag.includes('uncategorized') || lowerTag.includes('needs review')) {
+          return;
+        }
         if (!summary[rawTag]) summary[rawTag] = { verifiedCount: 0, totalCount: 0 };
         summary[rawTag].totalCount++;
         if (isQuestionChapterVerified(q) && isValidQuestion(q)) {
@@ -1571,12 +1628,23 @@ class BackendService {
     await this.initialize();
     const cleanId = chapterIdentifier.trim().toLowerCase();
 
+    // Never return questions for Uncategorized or Needs Review on the student portal
+    if (cleanId.includes('uncategorized') || cleanId.includes('needs review')) {
+      return [];
+    }
+
+    const checkStudentCandidate = (q: Question) => {
+      if (!isValidQuestion(q)) return false;
+      const tag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '').toLowerCase();
+      if (tag.includes('uncategorized') || tag.includes('needs review')) return false;
+      if (verifiedOnly && !isQuestionChapterVerified(q)) return false;
+      return true;
+    };
+
     // 1. Check 24-hour IndexedDB / Memory cache
     const cached = await getCachedChapterQuestions(cleanId);
     if (cached && cached.length > 0) {
-      return verifiedOnly
-        ? cached.filter((q) => isValidQuestion(q) && isQuestionChapterVerified(q))
-        : cached.filter(isValidQuestion);
+      return cached.filter(checkStudentCandidate);
     }
 
     // 2. Check if questions are already present in memory
@@ -1592,10 +1660,9 @@ class BackendService {
     });
 
     if (inMemoryMatches.length > 0) {
-      await setCachedChapterQuestions(cleanId, inMemoryMatches);
-      return verifiedOnly
-        ? inMemoryMatches.filter((q) => isValidQuestion(q) && isQuestionChapterVerified(q))
-        : inMemoryMatches.filter(isValidQuestion);
+      const safeInMemory = inMemoryMatches.filter(checkStudentCandidate);
+      await setCachedChapterQuestions(cleanId, safeInMemory);
+      return safeInMemory;
     }
 
     // 3. If remote Supabase is configured, fetch single chapter on-demand
@@ -1607,10 +1674,9 @@ class BackendService {
           .select('*')
           .or(`chapter_mapping.ilike.%${chapterIdentifier}%,chapterName.ilike.%${chapterIdentifier}%`);
         if (!error && data && data.length > 0) {
-          await setCachedChapterQuestions(cleanId, data);
-          return verifiedOnly
-            ? data.filter((q) => isValidQuestion(q) && isQuestionChapterVerified(q))
-            : data.filter(isValidQuestion);
+          const safeData = data.filter(checkStudentCandidate);
+          await setCachedChapterQuestions(cleanId, safeData);
+          return safeData;
         }
       } catch (err) {
         console.warn('[Backend] On-demand chapter fetch failed:', err);
@@ -1631,10 +1697,9 @@ class BackendService {
           );
         });
         if (newlyMatched.length > 0) {
-          await setCachedChapterQuestions(cleanId, newlyMatched);
-          return verifiedOnly
-            ? newlyMatched.filter((q) => isValidQuestion(q) && isQuestionChapterVerified(q))
-            : newlyMatched.filter(isValidQuestion);
+          const safeNewly = newlyMatched.filter(checkStudentCandidate);
+          await setCachedChapterQuestions(cleanId, safeNewly);
+          return safeNewly;
         }
       } catch (e) {
         console.warn('[Backend] Lazy fallback sync failed:', e);
@@ -1654,6 +1719,8 @@ class BackendService {
 
     const checkCandidate = (q: Question): boolean => {
       if (!isValidQuestion(q)) return false;
+      const tag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '').toLowerCase();
+      if (tag.includes('uncategorized') || tag.includes('needs review')) return false;
       if (verifiedOnly && !isQuestionChapterVerified(q)) return false;
       return true;
     };
@@ -2117,7 +2184,18 @@ class BackendService {
 
     const existing = this.questions[index];
     const isEditor = this.currentUser?.role === 'question_editor';
-    const isVerified = isEditor
+    const effectiveTag = String(
+      patch.chapterName ||
+      (patch as any).chapter_mapping ||
+      patch.ch ||
+      existing.chapterName ||
+      (existing as any).chapter_mapping ||
+      existing.ch ||
+      ''
+    ).toLowerCase();
+    const isUncat = effectiveTag.includes('uncategorized') || effectiveTag.includes('needs review');
+
+    const isVerified = (isEditor || isUncat)
       ? false
       : patch.is_chapter_verified !== undefined
       ? patch.is_chapter_verified
@@ -2191,12 +2269,24 @@ class BackendService {
       const index = this.questions.findIndex((q) => String(q.id) === strId);
       if (index !== -1) {
         const existing = this.questions[index];
-        const isVerified =
-          item.patch.is_chapter_verified !== undefined
-            ? item.patch.is_chapter_verified
-            : item.patch.isChapterVerified !== undefined
-            ? item.patch.isChapterVerified
-            : existing.is_chapter_verified;
+        const effectiveTag = String(
+          item.patch.chapterName ||
+          (item.patch as any).chapter_mapping ||
+          item.patch.ch ||
+          existing.chapterName ||
+          (existing as any).chapter_mapping ||
+          existing.ch ||
+          ''
+        ).toLowerCase();
+        const isUncat = effectiveTag.includes('uncategorized') || effectiveTag.includes('needs review');
+
+        const isVerified = isUncat
+          ? false
+          : item.patch.is_chapter_verified !== undefined
+          ? item.patch.is_chapter_verified
+          : item.patch.isChapterVerified !== undefined
+          ? item.patch.isChapterVerified
+          : existing.is_chapter_verified;
 
         const isManual =
           item.patch.is_manually_verified !== undefined
@@ -2240,15 +2330,31 @@ class BackendService {
           for (let i = 0; i < updates.length; i += 50) {
             const chunk = updates.slice(i, i + 50);
             await Promise.all(
-              chunk.map((item) =>
-                supabase
+              chunk.map((item) => {
+                const existing = this.questions.find((q) => String(q.id) === String(item.id));
+                const effectiveTag = String(
+                  item.patch.chapterName ||
+                  (item.patch as any).chapter_mapping ||
+                  item.patch.ch ||
+                  existing?.chapterName ||
+                  (existing as any)?.chapter_mapping ||
+                  existing?.ch ||
+                  ''
+                ).toLowerCase();
+                const isUncat = effectiveTag.includes('uncategorized') || effectiveTag.includes('needs review');
+                const patchToApply: any = {
+                  ...item.patch,
+                  updated_at: new Date().toISOString(),
+                };
+                if (isUncat) {
+                  patchToApply.is_chapter_verified = false;
+                  patchToApply.isChapterVerified = false;
+                }
+                return supabase
                   .from('questions')
-                  .update({
-                    ...item.patch,
-                    updated_at: new Date().toISOString(),
-                  })
-                  .eq('id', String(item.id))
-              )
+                  .update(patchToApply)
+                  .eq('id', String(item.id));
+              })
             );
           }
         } catch (supaErr) {

@@ -90,10 +90,14 @@ export const ChapterTree: React.FC = () => {
     return map;
   }, [bookmarkedIds, allQuestions]);
 
-  // Identify any custom chapters added by admin outside the base RAW_TREE
+  // Identify any custom chapters added by admin outside the base RAW_TREE (excluding uncategorized / needs review)
   const standardSamhitaNames = useMemo(() => new Set(RAW_TREE.map((s) => s.name)), []);
   const customChapters = useMemo(() => {
-    return chapters.filter((c) => !standardSamhitaNames.has(c.sam));
+    return chapters.filter((c) => {
+      if (standardSamhitaNames.has(c.sam)) return false;
+      const lower = `${c.sam} ${c.sth} ${c.name} ${c.id}`.toLowerCase();
+      return !lower.includes('uncategorized') && !lower.includes('needs review');
+    });
   }, [chapters, standardSamhitaNames]);
 
   return (

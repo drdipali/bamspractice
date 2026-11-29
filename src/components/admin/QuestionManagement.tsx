@@ -146,6 +146,15 @@ export const isBrokenShiftedQuestion = (q: Question): boolean => {
   return (/^\d+\.?$/.test(stem) || stem.length < 10) && optA.length > 20;
 };
 
+/**
+ * Checks if a question is mapped to an Uncategorized / Needs Review tag.
+ */
+export const isUncategorizedQuestion = (q: Question | any): boolean => {
+  if (!q) return false;
+  const tag = String(q.chapter_mapping || q.chapterName || q.ch || '').toLowerCase();
+  return tag.includes('uncategorized') || tag.includes('needs review');
+};
+
 interface QuestionManagementProps {
   onOpenAISettings?: () => void;
 }
@@ -270,6 +279,48 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   const [uploadProcessSummary, setUploadProcessSummary] = useState<any | null>(null);
   const [isUploadProcessingQueue, setIsUploadProcessingQueue] = useState<boolean>(false);
   const [isBatchRandomizing, setIsBatchRandomizing] = useState<boolean>(false);
+
+  // Bulk Assign Chapter Modal State
+  const [isBulkAssignModalOpen, setIsBulkAssignModalOpen] = useState<boolean>(false);
+  const [bulkAssignSamhita, setBulkAssignSamhita] = useState<string>('Charaka Samhita');
+  const [bulkAssignSthana, setBulkAssignSthana] = useState<string>('Sutrasthana');
+  const [bulkAssignChapter, setBulkAssignChapter] = useState<string>('Chapter 1');
+  const [isBulkAssigning, setIsBulkAssigning] = useState<boolean>(false);
+
+  // Cascading helpers for Bulk Assign Modal
+  const bulkAssignSthanas = useMemo(() => {
+    const schema = CLASSICAL_SAMHITA_SCHEMA[bulkAssignSamhita];
+    if (schema && schema.sthanas.length > 0) return schema.sthanas;
+    const charakSchema = CLASSICAL_SAMHITA_SCHEMA['Charaka Samhita'];
+    return charakSchema ? charakSchema.sthanas : [{ name: 'Sutrasthana', maxChapters: 30 }];
+  }, [bulkAssignSamhita]);
+
+  const bulkAssignSthanaDef = useMemo(() => {
+    return bulkAssignSthanas.find((s) => s.name === bulkAssignSthana) || bulkAssignSthanas[0];
+  }, [bulkAssignSthanas, bulkAssignSthana]);
+
+  const bulkAssignChapterOptions = useMemo(() => {
+    const maxCh = bulkAssignSthanaDef?.maxChapters || 1;
+    const list: string[] = [];
+    for (let i = 1; i <= maxCh; i++) {
+      list.push(`Chapter ${i}`);
+    }
+    return list;
+  }, [bulkAssignSthanaDef]);
+
+  const handleBulkAssignSamhitaChange = (newSamhita: string) => {
+    setBulkAssignSamhita(newSamhita);
+    const schema = CLASSICAL_SAMHITA_SCHEMA[newSamhita];
+    if (schema && schema.sthanas.length > 0) {
+      setBulkAssignSthana(schema.sthanas[0].name);
+      setBulkAssignChapter('Chapter 1');
+    }
+  };
+
+  const handleBulkAssignSthanaChange = (newSthana: string) => {
+    setBulkAssignSthana(newSthana);
+    setBulkAssignChapter('Chapter 1');
+  };
 
   // Edit / Form state for chapter verified toggle
   const [isChapterVerifiedField, setIsChapterVerifiedField] = useState<boolean>(false);
@@ -510,7 +561,38 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
     setStatement1(s1);
     setStatement2(s2);
     setStem(initialStem);
-    setIsChapterVerifiedField(isQuestionChapterVerified(q));
+    const isUncat = isUncategorizedQuestion(q);
+    setIsChapterVerifiedField(isUncat ? false : isQuestionChapterVerified(q));
+
+    // Pre-initialize classical cascading dropdowns so they never start on 'Uncategorized' or 'General'
+    let effectiveTag = q.chapterName || String(q.ch || '');
+    if (isUncat && (q.r || q.explanation || q.stem)) {
+      const detected = detectChapterInfo(q.r, q.explanation, {}, q.stem);
+      if (detected.subject && !detected.subject.toLowerCase().includes('uncategorized')) {
+        effectiveTag = detected.fullChapterName;
+      }
+    }
+    let parsed = parseChapterMappingString(effectiveTag);
+    if (
+      !EDIT_MODAL_SAMHITA_OPTIONS.includes(parsed.samhita) ||
+      parsed.samhita.toLowerCase().includes('uncategorized') ||
+      parsed.samhita.toLowerCase().includes('needs review') ||
+      !CLASSICAL_SAMHITA_SCHEMA[parsed.samhita]
+    ) {
+      parsed.samhita = 'Charaka Samhita';
+      const schema = CLASSICAL_SAMHITA_SCHEMA['Charaka Samhita'];
+      const sthMatch = schema.sthanas.find(
+        (s) => s.name.toLowerCase() === parsed.sthana.toLowerCase()
+      );
+      parsed.sthana = sthMatch ? sthMatch.name : schema.sthanas[0].name;
+      if (!parsed.chapter || parsed.chapter.toLowerCase().includes('general')) {
+        parsed.chapter = 'Chapter 1';
+      }
+    }
+    setEditDropdownSamhita(parsed.samhita);
+    setEditDropdownSthana(parsed.sthana);
+    setEditDropdownChapter(parsed.chapter);
+
     if (q.matchPairs && q.matchPairs.length > 0) {
       setMatchPairs(q.matchPairs);
     }
@@ -941,8 +1023,12 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         statement1: qType === 'statement_type' ? (finalS1 || undefined) : undefined,
         statement2: qType === 'statement_type' ? (finalS2 || undefined) : undefined,
         matchPairs: qType === 'match_the_pair' ? matchPairs : undefined,
-        is_chapter_verified: isEditor ? false : isChapterVerifiedField,
-        isChapterVerified: isEditor ? false : isChapterVerifiedField,
+        is_chapter_verified: isEditor || isUncategorizedQuestion({ chapterName: effectiveChapterName })
+          ? false
+          : isChapterVerifiedField,
+        isChapterVerified: isEditor || isUncategorizedQuestion({ chapterName: effectiveChapterName })
+          ? false
+          : isChapterVerifiedField,
         is_manually_verified: true,
         isManuallyVerified: true,
         manually_edited: true,
@@ -974,7 +1060,11 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         );
         setEditedIds((prev) => new Set([...prev, strId]));
 
-        showToast('Question updated successfully in Cloud DB!');
+        if (isChapterVerifiedField && isUncategorizedQuestion({ chapterName: effectiveChapterName })) {
+          showToast('Question saved! Skipped verification: assign a Samhita before verifying.');
+        } else {
+          showToast('Question updated successfully in Cloud DB!');
+        }
         setEditingQuestion(null);
       } else {
         // CREATE NEW QUESTION
@@ -992,7 +1082,11 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         ]);
         setEditedIds((prev) => new Set([...prev, strId]));
 
-        showToast('New question created and saved to Cloud DB!');
+        if (isChapterVerifiedField && isUncategorizedQuestion({ chapterName: effectiveChapterName })) {
+          showToast('Question created! Skipped verification: assign a Samhita before verifying.');
+        } else {
+          showToast('New question created and saved to Cloud DB!');
+        }
         setIsAddFormOpen(false);
       }
 
@@ -1207,6 +1301,10 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   // Quick 1-click toggle verification status on a question card
   const handleQuickToggleVerify = async (q: Question) => {
     const nextState = !isQuestionChapterVerified(q);
+    if (nextState && isUncategorizedQuestion(q)) {
+      showToast('Skipped 1 uncategorized question — assign a Samhita before verifying.');
+      return;
+    }
     try {
       await backend.updateQuestion(q.id, {
         is_chapter_verified: nextState,
@@ -1322,9 +1420,29 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   const handleBatchSetVerified = async (verified: boolean) => {
     if (selectedQuestionIds.size === 0) return;
     const ids = Array.from(selectedQuestionIds);
+    let eligibleIds = ids;
+    let skippedCount = 0;
+
+    if (verified) {
+      eligibleIds = [];
+      ids.forEach((id) => {
+        const q = questions.find((item) => String(item.id) === String(id));
+        if (q && isUncategorizedQuestion(q)) {
+          skippedCount++;
+        } else {
+          eligibleIds.push(id);
+        }
+      });
+
+      if (eligibleIds.length === 0 && skippedCount > 0) {
+        showToast(`Skipped ${skippedCount} uncategorized questions — assign a Samhita before verifying.`);
+        return;
+      }
+    }
+
     setIsBatchUpdatingVerification(true);
     try {
-      const updates = ids.map((id) => ({
+      const updates = eligibleIds.map((id) => ({
         id,
         patch: {
           is_chapter_verified: verified,
@@ -1335,15 +1453,52 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
       await loadCloudQuestions();
       if (refreshQuestions) refreshQuestions();
       setSelectedQuestionIds(new Set());
-      showToast(
-        verified
-          ? `✓ Marked ${ids.length} question(s) as Chapter-Verified!`
-          : `Unmarked Chapter-Verified for ${ids.length} question(s).`
-      );
+      if (skippedCount > 0) {
+        showToast(
+          `✓ Marked ${eligibleIds.length} question(s) as Chapter-Verified! (Skipped ${skippedCount} uncategorized questions — assign a Samhita before verifying.)`
+        );
+      } else {
+        showToast(
+          verified
+            ? `✓ Marked ${eligibleIds.length} question(s) as Chapter-Verified!`
+            : `Unmarked Chapter-Verified for ${eligibleIds.length} question(s).`
+        );
+      }
     } catch (err: any) {
       alert('Failed to update questions: ' + err.message);
     } finally {
       setIsBatchUpdatingVerification(false);
+    }
+  };
+
+  // Bulk Assign Classical Samhita, Sthana & Chapter to Selected Questions
+  const handleBulkAssignChapter = async () => {
+    if (selectedQuestionIds.size === 0) return;
+    const targetTag = `${bulkAssignSamhita} > ${bulkAssignSthana} > ${bulkAssignChapter}`;
+    const ids = Array.from(selectedQuestionIds);
+    setIsBulkAssigning(true);
+    try {
+      const updates = ids.map((id) => ({
+        id,
+        patch: {
+          ch: targetTag,
+          chapterName: targetTag,
+          chapter_mapping: targetTag,
+          is_manually_verified: true,
+          isManuallyVerified: true,
+          manually_edited: true,
+        },
+      }));
+      await backend.updateQuestionsBatch(updates);
+      await loadCloudQuestions();
+      if (refreshQuestions) refreshQuestions();
+      setSelectedQuestionIds(new Set());
+      setIsBulkAssignModalOpen(false);
+      showToast(`✓ Successfully assigned ${ids.length} question(s) to ${targetTag}!`);
+    } catch (err: any) {
+      alert(`Failed to assign chapter: ${err.message || 'Unknown error'}`);
+    } finally {
+      setIsBulkAssigning(false);
     }
   };
 
@@ -1402,16 +1557,24 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   // 1-Click Promote Entire Chapter to Verified
   const handleMarkEntireChapterVerified = async () => {
     if (filteredQuestions.length === 0) return;
-    const count = filteredQuestions.length;
+    const eligible = filteredQuestions.filter((q) => !isUncategorizedQuestion(q));
+    const skippedCount = filteredQuestions.length - eligible.length;
+    if (eligible.length === 0 && skippedCount > 0) {
+      showToast(`Skipped ${skippedCount} uncategorized questions — assign a Samhita before verifying.`);
+      return;
+    }
+
+    const count = eligible.length;
     const chapterLabel = [selectedSubjectFilter, selectedSthanaFilter, selectedChapterFilter].filter(Boolean).join(' › ');
     const confirmed = confirm(
-      `Mark all ${count} question(s) in "${chapterLabel}" as Chapter-Verified?\n\n` +
-        `These questions will immediately appear in Student Chapter-Wise Practice Mode.`
+      `Mark all ${count} question(s) in "${chapterLabel}" as Chapter-Verified?${
+        skippedCount > 0 ? `\n\n(Skipping ${skippedCount} uncategorized questions)` : ''
+      }\n\nThese questions will immediately appear in Student Chapter-Wise Practice Mode.`
     );
     if (!confirmed) return;
     setIsBatchUpdatingVerification(true);
     try {
-      const updates = filteredQuestions.map((q) => ({
+      const updates = eligible.map((q) => ({
         id: q.id,
         patch: {
           is_chapter_verified: true,
@@ -1421,7 +1584,11 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
       await backend.updateQuestionsBatch(updates);
       await loadCloudQuestions();
       if (refreshQuestions) refreshQuestions();
-      showToast(`✓ Successfully verified all ${count} questions in ${chapterLabel}!`);
+      showToast(
+        `✓ Successfully verified ${count} question(s) in ${chapterLabel}!${
+          skippedCount > 0 ? ` (Skipped ${skippedCount} uncategorized questions — assign a Samhita before verifying.)` : ''
+        }`
+      );
     } catch (err: any) {
       alert('Failed to verify chapter: ' + err.message);
     } finally {
@@ -1601,15 +1768,29 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
     });
   }, [questions]);
 
+  // Questions mapped to Uncategorized / Needs Review
+  const uncategorizedQuestions = useMemo(() => {
+    return questions.filter((q) => isUncategorizedQuestion(q));
+  }, [questions]);
+
   const handleApproveAllEditorUploads = async () => {
     if (editorUploadsQuestions.length === 0) return;
+    const eligible = editorUploadsQuestions.filter((q) => !isUncategorizedQuestion(q));
+    const skippedCount = editorUploadsQuestions.length - eligible.length;
+    if (eligible.length === 0 && skippedCount > 0) {
+      showToast(`Skipped ${skippedCount} uncategorized questions — assign a Samhita before verifying.`);
+      return;
+    }
+
     const confirmed = confirm(
-      `Approve and mark verified all ${editorUploadsQuestions.length} editor question(s)?\n\nThey will immediately go live for Student Chapter-Wise Practice.`
+      `Approve and mark verified ${eligible.length} editor question(s)?${
+        skippedCount > 0 ? `\n\n(Skipping ${skippedCount} uncategorized questions — assign a Samhita before verifying)` : ''
+      }\n\nThey will immediately go live for Student Chapter-Wise Practice.`
     );
     if (!confirmed) return;
 
     try {
-      const updates = editorUploadsQuestions.map((q) => ({
+      const updates = eligible.map((q) => ({
         id: q.id,
         patch: {
           is_chapter_verified: true,
@@ -1623,7 +1804,11 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
           return match ? { ...q, is_chapter_verified: true, isChapterVerified: true } : q;
         })
       );
-      showToast(`✓ Successfully approved ${updates.length} editor question(s)!`);
+      showToast(
+        `✓ Successfully approved ${updates.length} editor question(s)!${
+          skippedCount > 0 ? ` (Skipped ${skippedCount} uncategorized questions — assign a Samhita before verifying.)` : ''
+        }`
+      );
       if (refreshQuestions) refreshQuestions();
     } catch (err: any) {
       alert(`Approval error: ${err.message || 'Failed to approve questions.'}`);
@@ -1631,6 +1816,10 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   };
 
   const handleApproveSingleQuestion = async (q: Question) => {
+    if (isUncategorizedQuestion(q)) {
+      showToast('Skipped 1 uncategorized question — assign a Samhita before verifying.');
+      return;
+    }
     try {
       await backend.updateQuestion(q.id, {
         is_chapter_verified: true,
@@ -1669,6 +1858,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         if (editedIds.has(String(q.id)) || isQuestionManuallyVerified(q) || !detectSamhitaMismatch(q).hasMismatch) return false;
       } else if (selectedTypeFilter === 'chapter_verified') {
         if (!isQuestionChapterVerified(q)) return false;
+      } else if (selectedTypeFilter === 'uncategorized') {
+        if (!isUncategorizedQuestion(q)) return false;
       } else if (selectedTypeFilter !== 'all' && q.questionType !== selectedTypeFilter) {
         return false;
       }
@@ -2907,6 +3098,35 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                     </Text>
                   </View>
                 </View>
+              ) : isUncategorizedQuestion({
+                  chapterName: isEditingChapterMapping
+                    ? `${editDropdownSamhita} > ${editDropdownSthana} > ${editDropdownChapter}`
+                    : chapterName,
+                }) ? (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    marginTop: 6,
+                    marginBottom: 12,
+                    padding: 10,
+                    borderRadius: 6,
+                    backgroundColor: '#FFFBEB',
+                    borderWidth: 1,
+                    borderColor: '#FDE68A',
+                  }}
+                >
+                  <AlertTriangle size={16} color="#D97706" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#B45309' }}>
+                      ⚠️ Cannot Verify Uncategorized Question
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#92400E', marginTop: 2 }}>
+                      Assign a classical Samhita (e.g. Charaka Samhita) using the Chapter Editor above before marking as Chapter-Verified.
+                    </Text>
+                  </View>
+                </View>
               ) : (
                 <TouchableOpacity
                   style={{
@@ -3783,6 +4003,15 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                     },
                   ]
                 : []),
+              ...(uncategorizedQuestions.length > 0
+                ? [
+                    {
+                      id: 'uncategorized',
+                      label: `⚠️ Uncategorized (${uncategorizedQuestions.length})`,
+                      isUncategorizedPill: true,
+                    },
+                  ]
+                : []),
               ...(editorUploadsQuestions.length > 0 && !isEditor
                 ? [
                     {
@@ -3804,6 +4033,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                   (f as any).isMismatchPill && selectedTypeFilter === f.id && styles.filterChipMismatchActive,
                   (f as any).isBrokenPill && styles.filterChipBroken,
                   (f as any).isBrokenPill && selectedTypeFilter === f.id && styles.filterChipBrokenActive,
+                  (f as any).isUncategorizedPill && styles.filterChipUncategorized,
+                  (f as any).isUncategorizedPill && selectedTypeFilter === f.id && styles.filterChipUncategorizedActive,
                   (f as any).isEditorUploadsPill && styles.filterChipEditorUploads,
                   (f as any).isEditorUploadsPill && selectedTypeFilter === f.id && styles.filterChipEditorUploadsActive,
                 ]}
@@ -3819,6 +4050,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                     (f as any).isMismatchPill && selectedTypeFilter === f.id && styles.filterChipMismatchTextActive,
                     (f as any).isBrokenPill && styles.filterChipBrokenText,
                     (f as any).isBrokenPill && selectedTypeFilter === f.id && styles.filterChipBrokenTextActive,
+                    (f as any).isUncategorizedPill && styles.filterChipUncategorizedText,
+                    (f as any).isUncategorizedPill && selectedTypeFilter === f.id && styles.filterChipUncategorizedTextActive,
                     (f as any).isEditorUploadsPill && styles.filterChipEditorUploadsText,
                     (f as any).isEditorUploadsPill && selectedTypeFilter === f.id && styles.filterChipEditorUploadsTextActive,
                   ]}
@@ -4071,6 +4304,18 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
               >
                 <X size={12} color="#475569" strokeWidth={2} />
                 <Text style={styles.btnMultiSelectUnverifyText}>Unmark Verified</Text>
+              </TouchableOpacity>
+
+              {/* 📁 Assign Chapter */}
+              <TouchableOpacity
+                style={styles.btnMultiSelectAssign}
+                onPress={() => setIsBulkAssignModalOpen(true)}
+                activeOpacity={0.8}
+              >
+                <Compass size={12} color="#FFF" />
+                <Text style={styles.btnMultiSelectAssignText}>
+                  Assign Chapter ({selectedQuestionIds.size})
+                </Text>
               </TouchableOpacity>
 
               {/* 🔀 Randomize Options */}
@@ -4627,6 +4872,159 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         onImportSuccess={handleGoogleDriveImportSuccess}
         existingQuestions={questions}
       />
+
+      {/* Bulk Assign Classical Samhita, Sthana & Chapter Modal */}
+      {isBulkAssignModalOpen && (
+        <Portal>
+          <View style={styles.modalBackdrop}>
+            <View style={[styles.modalDialog, { maxWidth: 540 }]}>
+              <View style={styles.modalHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Compass size={20} color="#047857" />
+                  <View>
+                    <Text style={styles.modalTitle}>Bulk Assign Chapter Mapping</Text>
+                    <Text style={styles.modalSubtitle}>
+                      Assign {selectedQuestionIds.size} selected question(s) to a classical Samhita, Sthana &amp; Chapter
+                    </Text>
+                  </View>
+                </View>
+                <TouchableOpacity onPress={() => setIsBulkAssignModalOpen(false)}>
+                  <X size={20} color={THEME.colors.muted} />
+                </TouchableOpacity>
+              </View>
+
+              <View style={[styles.modalBody, { padding: 18 }]}>
+                <Text style={{ fontSize: 13, color: '#475569', marginBottom: 16 }}>
+                  Choose the target classical Samhita, Sthana and Chapter. All {selectedQuestionIds.size} selected question(s) will be updated in Cloud DB and marked as manually verified.
+                </Text>
+
+                <View style={{ gap: 14 }}>
+                  {/* Dropdown 1: Samhita / Subject */}
+                  <View>
+                    <Text style={styles.cascadingSelectLabel}>1. Samhita / Subject</Text>
+                    <select
+                      aria-label="Samhita or Subject"
+                      value={bulkAssignSamhita}
+                      onChange={(e: any) => handleBulkAssignSamhitaChange(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: 6,
+                        border: '1.5px solid #86EFAC',
+                        backgroundColor: '#FFFFFF',
+                        fontSize: 13,
+                        fontWeight: '600',
+                        color: '#0F172A',
+                        outline: 'none',
+                        cursor: 'pointer',
+                        height: 42,
+                      }}
+                    >
+                      {EDIT_MODAL_SAMHITA_OPTIONS.map((sam) => (
+                        <option key={sam} value={sam}>
+                          {sam}
+                        </option>
+                      ))}
+                    </select>
+                  </View>
+
+                  {/* Dropdown 2: Sthana / Section */}
+                  <View>
+                    <Text style={styles.cascadingSelectLabel}>2. Sthana / Section</Text>
+                    <select
+                      aria-label="Sthana or Section"
+                      value={bulkAssignSthana}
+                      onChange={(e: any) => handleBulkAssignSthanaChange(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: 6,
+                        border: '1.5px solid #86EFAC',
+                        backgroundColor: '#FFFFFF',
+                        fontSize: 13,
+                        fontWeight: '600',
+                        color: '#0F172A',
+                        outline: 'none',
+                        cursor: 'pointer',
+                        height: 42,
+                      }}
+                    >
+                      {bulkAssignSthanas.map((sth) => (
+                        <option key={sth.name} value={sth.name}>
+                          {sth.name} {sth.maxChapters > 1 ? `(${sth.maxChapters} Chs)` : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </View>
+
+                  {/* Dropdown 3: Chapter */}
+                  <View>
+                    <Text style={styles.cascadingSelectLabel}>3. Chapter</Text>
+                    <select
+                      aria-label="Chapter"
+                      value={bulkAssignChapter}
+                      onChange={(e: any) => setBulkAssignChapter(e.target.value)}
+                      style={{
+                        width: '100%',
+                        padding: '10px 12px',
+                        borderRadius: 6,
+                        border: '1.5px solid #86EFAC',
+                        backgroundColor: '#FFFFFF',
+                        fontSize: 13,
+                        fontWeight: '600',
+                        color: '#0F172A',
+                        outline: 'none',
+                        cursor: 'pointer',
+                        height: 42,
+                      }}
+                    >
+                      {bulkAssignChapterOptions.map((ch) => (
+                        <option key={ch} value={ch}>
+                          {ch}
+                        </option>
+                      ))}
+                    </select>
+                  </View>
+                </View>
+
+                {/* Target Preview */}
+                <View style={[styles.cascadingPreviewRow, { marginTop: 16, backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}>
+                  <Text style={[styles.cascadingPreviewLabel, { color: '#166534' }]}>Target Chapter:</Text>
+                  <Text style={[styles.cascadingPreviewText, { color: '#15803D', fontWeight: '700' }]}>
+                    {bulkAssignSamhita} › {bulkAssignSthana} › {bulkAssignChapter}
+                  </Text>
+                </View>
+              </View>
+
+              <View style={styles.modalFooter}>
+                <TouchableOpacity
+                  style={styles.btnCancel}
+                  onPress={() => setIsBulkAssignModalOpen(false)}
+                  disabled={isBulkAssigning}
+                >
+                  <Text style={styles.btnCancelText}>Cancel</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[styles.btnSave, { backgroundColor: '#059669' }, isBulkAssigning && { opacity: 0.7 }]}
+                  onPress={handleBulkAssignChapter}
+                  disabled={isBulkAssigning}
+                >
+                  {isBulkAssigning ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <>
+                      <Check size={14} color="#FFF" />
+                      <Text style={styles.btnSaveText}>
+                        Apply to {selectedQuestionIds.size} Question(s)
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Portal>
+      )}
 
       {/* Auto-Fix Chapter Tags from Citations Modal */}
       {isAutoFixModalOpen && (
@@ -6205,6 +6603,22 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '700',
   },
+  filterChipUncategorized: {
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FDE68A',
+  },
+  filterChipUncategorizedActive: {
+    backgroundColor: '#D97706',
+    borderColor: '#B45309',
+  },
+  filterChipUncategorizedText: {
+    color: '#D97706',
+    fontWeight: '700',
+  },
+  filterChipUncategorizedTextActive: {
+    color: '#FFF',
+    fontWeight: '700',
+  },
   filterChipEditorUploads: {
     backgroundColor: '#EEF2FF',
     borderColor: '#C7D2FE',
@@ -7156,6 +7570,20 @@ const styles = StyleSheet.create({
     borderRadius: 6,
   },
   btnMultiSelectActionText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFF',
+  },
+  btnMultiSelectAssign: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#0D9488',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 6,
+  },
+  btnMultiSelectAssignText: {
     fontSize: 12,
     fontWeight: '700',
     color: '#FFF',
