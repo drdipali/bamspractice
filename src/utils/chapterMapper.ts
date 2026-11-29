@@ -1,4 +1,5 @@
-import type { Question } from '../types/index';
+import type { Question, Chapter } from '../types/index';
+import { ALL_CHAPTERS } from '../constants/syllabusData';
 
 /**
  * Converts Devanagari numerals (०, १, २, ३, ४, ५, ६, ७, ८, ९) to ASCII digits (0-9)
@@ -1438,3 +1439,57 @@ export function buildChapterHierarchy(questions: Question[]): SubjectSummaryItem
 
   return subjects;
 }
+
+/**
+ * Resolves any chapter identifier (syllabus ID, short display label with › or Ch, or partial tag)
+ * into the exact canonical `chapter_mapping` string stored in Cloud DB
+ * (e.g. "Charaka Samhita > Sutrasthana > Chapter 16").
+ */
+export function resolveExactChapterMapping(
+  identifier: string | number,
+  allChapters: Chapter[] = ALL_CHAPTERS
+): string {
+  if (identifier === undefined || identifier === null) return '';
+  const strId = String(identifier).trim();
+  if (!strId) return '';
+
+  // 1. Check against provided or syllabus ALL_CHAPTERS
+  const chapterList = allChapters && allChapters.length > 0 ? allChapters : ALL_CHAPTERS;
+  const numId = typeof identifier === 'number' ? identifier : (!isNaN(Number(strId)) ? Number(strId) : null);
+
+  const matchedCh = chapterList.find((c) => {
+    if (numId !== null && c.id === numId) return true;
+    if (String(c.id).toLowerCase() === strId.toLowerCase()) return true;
+    if (c.name && c.name.toLowerCase() === strId.toLowerCase()) return true;
+    return false;
+  });
+
+  if (matchedCh) {
+    const chNum = typeof matchedCh.n === 'number'
+      ? matchedCh.n
+      : (String(matchedCh.n).match(/\d+/) ? String(matchedCh.n).match(/\d+/)![0] : matchedCh.n);
+    const chLabel = chNum
+      ? `Chapter ${chNum}`
+      : (matchedCh.name.toLowerCase().startsWith('chapter') ? matchedCh.name : `Chapter ${matchedCh.name}`);
+    return `${matchedCh.sam} > ${matchedCh.sth} > ${chLabel}`;
+  }
+
+  // 2. Normalize display strings like 'Charaka Samhita › Sutrasthana › Ch 16' or 'Charaka Samhita > Sutrasthana > 16'
+  const normalized = strId.replace(/[›→\/]/g, '>').replace(/\s+/g, ' ').trim();
+  const parts = normalized.split('>').map((s) => s.trim()).filter(Boolean);
+  if (parts.length >= 3) {
+    const sam = parts[0];
+    const sth = parts[1];
+    let chPart = parts.slice(2).join(' ').trim();
+    const numMatch = chPart.match(/(\d+)/);
+    if (numMatch) {
+      chPart = `Chapter ${numMatch[1]}`;
+    } else if (!chPart.toLowerCase().startsWith('chapter')) {
+      chPart = `Chapter ${chPart}`;
+    }
+    return `${sam} > ${sth} > ${chPart}`;
+  }
+
+  return strId;
+}
+

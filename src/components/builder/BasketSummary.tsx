@@ -7,7 +7,7 @@ import {
   View,
   Alert,
 } from 'react-native';
-import { Trash2, Play, BookOpen, Layers, CheckCircle2, Plus, Minus } from 'lucide-react-native';
+import { Trash2, Play, BookOpen, Layers, CheckCircle2, AlertTriangle, Plus, Minus } from 'lucide-react-native';
 import { THEME, DIFFICULTY_LABELS } from '../../constants/theme';
 import { getChapterPath } from '../../constants/syllabusData';
 import { Chapter, Difficulty, DistributionType, QuizMode, SavedPracticeSet } from '../../types';
@@ -38,19 +38,35 @@ export const BasketSummary: React.FC = () => {
 
   const [modalVisible, setModalVisible] = useState(false);
 
+  const isVerifiedOnly = practiceMode === 'chapter_verified';
+
   const activeChapters = useMemo(() => {
     return selectedChapters
-      .map((id) => chapters.find((c) => c.id === id || c.name === id))
+      .map((id) => chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id)))
       .filter((c): c is Chapter => c !== undefined)
       .map((c) => ({
         ...c,
         qs: c.qs.filter((q) =>
-          practiceMode === 'chapter_verified'
+          isVerifiedOnly
             ? isQuestionChapterVerified(q) && isValidQuestion(q)
             : isValidQuestion(q)
         ),
       }));
-  }, [selectedChapters, chapters, practiceMode]);
+  }, [selectedChapters, chapters, isVerifiedOnly]);
+
+  // Calculate total questions available across selected chapters based on chapter metadata counts
+  const totalMetadataCount = useMemo(() => {
+    return activeChapters.reduce((acc, c) => {
+      const count = isVerifiedOnly
+        ? (c.verifiedCount !== undefined
+            ? c.verifiedCount
+            : c.qs.filter((q) => isQuestionChapterVerified(q) && isValidQuestion(q)).length)
+        : (c.totalCount !== undefined
+            ? c.totalCount
+            : (c.verifiedCount !== undefined ? c.verifiedCount : c.qs.filter(isValidQuestion).length));
+      return acc + (count || 0);
+    }, 0);
+  }, [activeChapters, isVerifiedOnly]);
 
   // Unique sources
   const sourceCount = useMemo(() => {
@@ -451,7 +467,22 @@ export const BasketSummary: React.FC = () => {
         </Text>
       )}
 
-      {statusMessage ? (
+      {/* Status & Verification Confirmation Banner */}
+      {activeChapters.length > 0 && totalMetadataCount > 0 ? (
+        <View style={styles.verifiedConfirmationBox}>
+          <CheckCircle2 size={16} color={THEME.colors.ok} />
+          <Text style={styles.verifiedConfirmationText}>
+            ✓ {totalMetadataCount.toLocaleString()} {isVerifiedOnly ? 'verified ' : ''}questions available across {activeChapters.length} selected chapter{activeChapters.length === 1 ? '' : 's'}
+          </Text>
+        </View>
+      ) : activeChapters.length > 0 && totalMetadataCount === 0 ? (
+        <View style={styles.warningBox}>
+          <AlertTriangle size={16} color={THEME.colors.bad} />
+          <Text style={styles.warningText}>
+            No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")
+          </Text>
+        </View>
+      ) : statusMessage && !(totalMetadataCount > 0 && statusMessage.includes('No verified questions')) ? (
         <View style={styles.statusBox}>
           <CheckCircle2 size={16} color={THEME.colors.ok} />
           <Text style={styles.statusText}>{statusMessage}</Text>
@@ -844,6 +875,40 @@ const styles = StyleSheet.create({
   },
   warnText: {
     color: THEME.colors.bad,
+  },
+  verifiedConfirmationBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.colors.okSoft,
+    padding: 10,
+    borderRadius: THEME.radius.md,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#B7E4C7',
+  },
+  verifiedConfirmationText: {
+    fontSize: 13,
+    color: THEME.colors.ok,
+    fontWeight: '600',
+    flex: 1,
+  },
+  warningBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: THEME.colors.badSoft,
+    padding: 10,
+    borderRadius: THEME.radius.md,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#F8B4A6',
+  },
+  warningText: {
+    fontSize: 13,
+    color: THEME.colors.bad,
+    fontWeight: '500',
+    flex: 1,
   },
   statusBox: {
     flexDirection: 'row',

@@ -9,7 +9,11 @@ import {
   fetchGoogleSheetCsv,
   parseSpreadsheetBuffer,
 } from '../utils/spreadsheetHelper';
-import { isQuestionChapterVerified, isValidQuestion } from '../utils/chapterMapper';
+import {
+  isQuestionChapterVerified,
+  isValidQuestion,
+  resolveExactChapterMapping,
+} from '../utils/chapterMapper';
 import {
   getStoredQuestions,
   setStoredQuestions,
@@ -1626,7 +1630,8 @@ class BackendService {
     verifiedOnly = false
   ): Promise<Question[]> {
     await this.initialize();
-    const cleanId = chapterIdentifier.trim().toLowerCase();
+    const exactTag = resolveExactChapterMapping(chapterIdentifier);
+    const cleanId = (exactTag || chapterIdentifier).trim().toLowerCase();
 
     // Never return questions for Uncategorized or Needs Review on the student portal
     if (cleanId.includes('uncategorized') || cleanId.includes('needs review')) {
@@ -1648,12 +1653,11 @@ class BackendService {
     }
 
     // 2. Check if questions are already present in memory
-    const normClean = normalizeChapterLookupKey(cleanId);
     const inMemoryMatches = this.questions.filter((q) => {
       const tag = (q.chapterName || (q as any).chapter_mapping || String(q.ch || '')).trim();
-      const normTag = normalizeChapterLookupKey(tag);
+      const resolvedTag = resolveExactChapterMapping(tag);
       return (
-        normTag === normClean ||
+        resolvedTag.toLowerCase() === cleanId ||
         tag.toLowerCase() === cleanId ||
         String(q.ch || '').toLowerCase() === cleanId
       );
@@ -1665,14 +1669,17 @@ class BackendService {
       return safeInMemory;
     }
 
-    // 3. If remote Supabase is configured, fetch single chapter on-demand
+    // 3. If remote Supabase is configured, fetch single chapter on-demand using exact chapter_mapping
     if (isRemoteSupabaseConfigured()) {
       try {
         const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        const { data, error } = await client
-          .from('questions')
-          .select('*')
-          .or(`chapter_mapping.ilike.%${chapterIdentifier}%,chapterName.ilike.%${chapterIdentifier}%`);
+        let query = client.from('questions').select('*');
+        if (verifiedOnly) {
+          query = query.or('is_chapter_verified.eq.true,is_manually_verified.eq.true');
+        }
+        query = query.or(`chapter_mapping.eq."${exactTag}",chapterName.eq."${exactTag}",ch.eq."${exactTag}"`);
+
+        const { data, error } = await query;
         if (!error && data && data.length > 0) {
           const safeData = data.filter(checkStudentCandidate);
           await setCachedChapterQuestions(cleanId, safeData);
@@ -1689,9 +1696,9 @@ class BackendService {
         await this.syncFromCloud(false);
         const newlyMatched = this.questions.filter((q) => {
           const tag = (q.chapterName || (q as any).chapter_mapping || String(q.ch || '')).trim();
-          const normTag = normalizeChapterLookupKey(tag);
+          const resolvedTag = resolveExactChapterMapping(tag);
           return (
-            normTag === normClean ||
+            resolvedTag.toLowerCase() === cleanId ||
             tag.toLowerCase() === cleanId ||
             String(q.ch || '').toLowerCase() === cleanId
           );
@@ -1725,8 +1732,52 @@ class BackendService {
       return true;
     };
 
-    for (const chIdOrName of chapterIdsOrNames) {
-      const qs = await this.getQuestionsForChapter(String(chIdOrName), verifiedOnly);
+    // Resolve all identifiers to exact canonical Cloud DB chapter_mapping strings
+    const exactTags = Array.from(
+      new Set(
+        chapterIdsOrNames
+          .map((id) => resolveExactChapterMapping(id))
+          .filter((t) => t && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'))
+      )
+    );
+
+    // 1. Direct batch query to Supabase if configured (efficient query matching exact chapter_mapping)
+    if (isRemoteSupabaseConfigured() && exactTags.length > 0) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        let query = client.from('questions').select('*');
+
+        if (exactTags.length === 1) {
+          const tag = exactTags[0];
+          query = query.or(`chapter_mapping.eq."${tag}",chapterName.eq."${tag}",ch.eq."${tag}"`);
+        } else {
+          query = query.in('chapter_mapping', exactTags);
+        }
+
+        if (verifiedOnly) {
+          query = query.or('is_chapter_verified.eq.true,is_manually_verified.eq.true');
+        }
+
+        const { data, error } = await query;
+        if (!error && data && data.length > 0) {
+          data.forEach((q: Question) => {
+            if (!seen.has(q.id) && checkCandidate(q)) {
+              seen.add(q.id);
+              result.push(q);
+            }
+          });
+          if (result.length > 0) {
+            return result;
+          }
+        }
+      } catch (err) {
+        console.warn('[Backend] Direct batch Supabase query error:', err);
+      }
+    }
+
+    // 2. Fetch via per-chapter cache/lookup
+    for (const tag of exactTags) {
+      const qs = await this.getQuestionsForChapter(tag, verifiedOnly);
       qs.forEach((q) => {
         if (!seen.has(q.id) && checkCandidate(q)) {
           seen.add(q.id);
@@ -1735,13 +1786,29 @@ class BackendService {
       });
     }
 
-    // Fallback: search in-memory questions if result is empty
+    // 3. Fallback: search in-memory questions matching exact canonical tags
     if (result.length === 0 && this.questions.length > 0) {
-      const set = new Set(chapterIdsOrNames.map((c) => c.toString().trim().toLowerCase()));
+      const tagSet = new Set(exactTags.map((t) => t.toLowerCase()));
       this.questions.forEach((q) => {
-        const chName = (q.chapterName || q.ch?.toString() || '').trim().toLowerCase();
-        const chId = q.ch?.toString().trim().toLowerCase();
-        if (set.has(chName) || set.has(chId)) {
+        const tag = (q.chapterName || (q as any).chapter_mapping || q.ch?.toString() || '').trim();
+        const resolvedTag = resolveExactChapterMapping(tag).toLowerCase();
+        if (tagSet.has(resolvedTag) || tagSet.has(tag.toLowerCase())) {
+          if (!seen.has(q.id) && checkCandidate(q)) {
+            seen.add(q.id);
+            result.push(q);
+          }
+        }
+      });
+    }
+
+    // 4. Lazy fallback sync if question bank is unpopulated
+    if (result.length === 0 && this.questions.length === 0) {
+      await this.syncFromCloud(false).catch(() => {});
+      const tagSet = new Set(exactTags.map((t) => t.toLowerCase()));
+      this.questions.forEach((q) => {
+        const tag = (q.chapterName || (q as any).chapter_mapping || q.ch?.toString() || '').trim();
+        const resolvedTag = resolveExactChapterMapping(tag).toLowerCase();
+        if (tagSet.has(resolvedTag) || tagSet.has(tag.toLowerCase())) {
           if (!seen.has(q.id) && checkCandidate(q)) {
             seen.add(q.id);
             result.push(q);

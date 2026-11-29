@@ -16,7 +16,11 @@ import {
   UserRecord,
 } from '../types';
 import { shuffle } from '../utils/allocator';
-import { isQuestionChapterVerified, isValidQuestion } from '../utils/chapterMapper';
+import {
+  isQuestionChapterVerified,
+  isValidQuestion,
+  resolveExactChapterMapping,
+} from '../utils/chapterMapper';
 import {
   loadDraft,
   loadLanguage,
@@ -336,9 +340,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       if (selectedChapters.length === 0) return;
 
+      // Resolve selected chapters to exact canonical Cloud DB chapter_mapping strings
+      const exactTags = selectedChapters
+        .map((id) => {
+          const ch = chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id));
+          return ch ? `${ch.sam} > ${ch.sth} > Chapter ${ch.n}` : resolveExactChapterMapping(id);
+        })
+        .filter(Boolean);
+
       // Query database dynamically for questions matching selected chapters
       // In chapter_verified mode, strictly fetch verified + valid questions only
-      const matchingQuestions = await backend.getQuestionsByChapters(selectedChapters, verifiedOnly);
+      const matchingQuestions = await backend.getQuestionsByChapters(
+        exactTags.length > 0 ? exactTags : selectedChapters,
+        verifiedOnly
+      );
 
       // Merge on-demand fetched questions into allQuestions state
       setAllQuestions((prev) => {
@@ -362,11 +377,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (targetQuestions.length === 0) {
-      setStatusMessage(
-        verifiedOnly
-          ? 'No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")'
-          : 'No valid questions available for the selected chapters.'
-      );
+      // Calculate verified question sum from metadata
+      const metadataSum = selectedChapters.reduce<number>((acc, id) => {
+        const ch = chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id));
+        const count = verifiedOnly ? (ch?.verifiedCount ?? 0) : (ch?.totalCount ?? ch?.verifiedCount ?? 0);
+        return acc + (Number(count) || 0);
+      }, 0);
+
+      if (metadataSum > 0) {
+        setStatusMessage(
+          'Unable to load questions from Cloud DB. Please check your internet connection and try again.'
+        );
+      } else {
+        setStatusMessage(
+          verifiedOnly
+            ? 'No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")'
+            : 'No valid questions available for the selected chapters.'
+        );
+      }
       return;
     }
 
