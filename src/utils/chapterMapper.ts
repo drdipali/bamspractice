@@ -847,10 +847,10 @@ export function detectSamhitaMismatch(q: Question): SamhitaMismatchResult {
     citationSamhita = 'Charaka Samhita';
     citationEvidence = 'Charaka (ca.su / च.सू / cha sutra)';
   } else if (
-    /(?:^|[^a-zA-Z0-9\u0900-\u097F])(?:अ\s*[-–.0०\u0970]?\s*हृ|अ\s*[-–.0०\u0970]?\s*सं|a\s*\.?\s*h\.?|a\s*\.?\s*s\.?|ah|as)\s*[-–.0०\u0970]?(?:su|ni|sha|ci|ka|ut|सू|नि|शा|चि|क|उ)?\s*[-–.0०\u0970]?(?:[^a-zA-Z0-9\u0900-\u097F]|$)/i.test(
+    /(?:^|[^a-zA-Z0-9\u0900-\u097F])(?:अ\s*[-–.0०\u0970]?\s*हृ|अ\s*[-–.0०\u0970]?\s*सं|a\s*\.\s*h\.?|a\s*\.\s*s\.?|(?:ah|as)\s*[-–.0०\u0970]?\s*(?:sutra|sutrasthana|su|ni|sha|sar|ci|chi|ka|ut|सू|सूत्र|नि|शा|चि|क|उ|\d{1,3}\s*[\/:]\s*\d+))\b/i.test(
       searchSamhita
     ) ||
-    /\b(?:ashtang\w*|astanga\w*|aṣṭāṅga\w*|अष्टाङ्ग|अष्टांग|vagbhat\w*|vāgbhaṭa\w*|वाग्भट)\b|\b(?:hridaya|hrdaya)\b/i.test(
+    /\b(?:ashtang\w*|astanga\w*|aṣṭāṅga\w*|अष्टाङ्ग|अष्टांग|vagbhat\w*|vāgbhaṭa\w*|वाग्भट)\b/i.test(
       searchSamhita
     )
   ) {

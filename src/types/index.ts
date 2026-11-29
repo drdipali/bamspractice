@@ -40,6 +40,8 @@ export interface Question {
   is_manually_verified?: boolean; // Manually edited/verified by Admin; permanently excluded from issue detectors
   isManuallyVerified?: boolean;   // CamelCase alias
   manually_edited?: boolean;      // Admin edit flag
+  created_by?: string;            // Name / username of staff / editor who created or uploaded the question
+  createdBy?: string;             // CamelCase alias
   hi?: {
     stem: string;
     o: string[];

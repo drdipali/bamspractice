@@ -40,11 +40,13 @@ import {
   CheckSquare,
   Link2,
   Shuffle,
+  User,
+  Clock,
 } from 'lucide-react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { THEME } from '../../constants/theme';
 import { Question, QuestionType, MatchPair, Difficulty } from '../../types';
-import { backend } from '../../services/backend';
+import { backend, isQuestionEditor, isSuperAdmin } from '../../services/backend';
 import {
   parseSpreadsheetBuffer,
   downloadSampleTemplate,
@@ -149,7 +151,9 @@ interface QuestionManagementProps {
 }
 
 export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAISettings }) => {
-  const { refreshQuestions } = useApp() as any;
+  const { refreshQuestions, currentUser } = useApp() as any;
+  const isEditor = isQuestionEditor(currentUser);
+  const isSuper = isSuperAdmin(currentUser);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -351,6 +355,15 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
       parsed.sthana = sthMatch ? sthMatch.name : schema.sthanas[0].name;
       if (!parsed.chapter || parsed.chapter.toLowerCase().includes('general')) {
         parsed.chapter = 'Chapter 1';
+      }
+    } else {
+      // Ensure Sthana is valid for the selected Samhita and not left as 'General'
+      const curSchema = CLASSICAL_SAMHITA_SCHEMA[parsed.samhita];
+      if (curSchema && curSchema.sthanas.length > 0) {
+        const match = curSchema.sthanas.find(
+          (s) => s.name.toLowerCase() === parsed.sthana.toLowerCase()
+        );
+        parsed.sthana = match ? match.name : curSchema.sthanas[0].name;
       }
     }
 
@@ -928,11 +941,17 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         statement1: qType === 'statement_type' ? (finalS1 || undefined) : undefined,
         statement2: qType === 'statement_type' ? (finalS2 || undefined) : undefined,
         matchPairs: qType === 'match_the_pair' ? matchPairs : undefined,
-        is_chapter_verified: isChapterVerifiedField,
-        isChapterVerified: isChapterVerifiedField,
+        is_chapter_verified: isEditor ? false : isChapterVerifiedField,
+        isChapterVerified: isEditor ? false : isChapterVerifiedField,
         is_manually_verified: true,
         isManuallyVerified: true,
         manually_edited: true,
+        created_by: isEditor
+          ? (currentUser?.name || currentUser?.username || 'Editor')
+          : (editingQuestion?.created_by || editingQuestion?.createdBy),
+        createdBy: isEditor
+          ? (currentUser?.name || currentUser?.username || 'Editor')
+          : (editingQuestion?.created_by || editingQuestion?.createdBy),
       };
 
       if (editingQuestion) {
@@ -1156,8 +1175,10 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         ...q,
         ch: targetTag,
         chapterName: targetTag,
-        is_chapter_verified: uploadMarkVerified,
-        isChapterVerified: uploadMarkVerified,
+        is_chapter_verified: isEditor ? false : uploadMarkVerified,
+        isChapterVerified: isEditor ? false : uploadMarkVerified,
+        created_by: isEditor ? (currentUser?.name || currentUser?.username || 'Editor') : undefined,
+        createdBy: isEditor ? (currentUser?.name || currentUser?.username || 'Editor') : undefined,
       }));
 
       const res = await backend.batchAddQuestions(questionsToUpload);
@@ -1572,6 +1593,63 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
     }
   };
 
+  // Questions uploaded / created by editors that need Super Admin approval
+  const editorUploadsQuestions = useMemo(() => {
+    return questions.filter((q) => {
+      const creator = q.created_by || q.createdBy;
+      return !isQuestionChapterVerified(q) && Boolean(creator);
+    });
+  }, [questions]);
+
+  const handleApproveAllEditorUploads = async () => {
+    if (editorUploadsQuestions.length === 0) return;
+    const confirmed = confirm(
+      `Approve and mark verified all ${editorUploadsQuestions.length} editor question(s)?\n\nThey will immediately go live for Student Chapter-Wise Practice.`
+    );
+    if (!confirmed) return;
+
+    try {
+      const updates = editorUploadsQuestions.map((q) => ({
+        id: q.id,
+        patch: {
+          is_chapter_verified: true,
+          isChapterVerified: true,
+        },
+      }));
+      await backend.updateQuestionsBatch(updates);
+      setQuestions((prev) =>
+        prev.map((q) => {
+          const match = updates.find((u) => String(u.id) === String(q.id));
+          return match ? { ...q, is_chapter_verified: true, isChapterVerified: true } : q;
+        })
+      );
+      showToast(`✓ Successfully approved ${updates.length} editor question(s)!`);
+      if (refreshQuestions) refreshQuestions();
+    } catch (err: any) {
+      alert(`Approval error: ${err.message || 'Failed to approve questions.'}`);
+    }
+  };
+
+  const handleApproveSingleQuestion = async (q: Question) => {
+    try {
+      await backend.updateQuestion(q.id, {
+        is_chapter_verified: true,
+        isChapterVerified: true,
+      });
+      setQuestions((prev) =>
+        prev.map((item) =>
+          String(item.id) === String(q.id)
+            ? { ...item, is_chapter_verified: true, isChapterVerified: true }
+            : item
+        )
+      );
+      showToast(`✓ Question #${q.id} verified and approved!`);
+      if (refreshQuestions) refreshQuestions();
+    } catch (err: any) {
+      alert(`Approval error: ${err.message || 'Failed to approve.'}`);
+    }
+  };
+
   // Cascading 3-Step Chapter Filter Helper: Reset all 3 tiers
   const handleResetCascadingFilter = () => {
     setSelectedSubjectFilter(null);
@@ -1582,7 +1660,10 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   // Filtered & Paginated questions
   const filteredQuestions = useMemo(() => {
     return questions.filter((q) => {
-      if (selectedTypeFilter === 'broken_shifted') {
+      if (selectedTypeFilter === 'editor_uploads') {
+        const creator = q.created_by || q.createdBy;
+        if (isQuestionChapterVerified(q) || !creator) return false;
+      } else if (selectedTypeFilter === 'broken_shifted') {
         if (editedIds.has(String(q.id)) || isQuestionManuallyVerified(q) || !isBrokenShiftedQuestion(q)) return false;
       } else if (selectedTypeFilter === 'citation_mismatch') {
         if (editedIds.has(String(q.id)) || isQuestionManuallyVerified(q) || !detectSamhitaMismatch(q).hasMismatch) return false;
@@ -2208,37 +2289,56 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                   </View>
                 </View>
 
-                {/* Checked-by-default Toggle: Mark as Chapter-Verified */}
-                <TouchableOpacity
-                  style={styles.uploadVerifyToggleRow}
-                  onPress={() => setUploadMarkVerified(!uploadMarkVerified)}
-                  activeOpacity={0.8}
-                >
-                  <View
-                    style={[
-                      styles.checkboxBoxSmall,
-                      uploadMarkVerified && { backgroundColor: '#059669', borderColor: '#059669' },
-                    ]}
+                {/* Checked-by-default Toggle: Mark as Chapter-Verified (Super Admin only) */}
+                {isEditor ? (
+                  <View style={[styles.uploadVerifyToggleRow, { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' }]}>
+                    <Clock size={16} color="#64748B" />
+                    <View style={{ flex: 1 }}>
+                      <Text style={[styles.uploadVerifyToggleText, { color: '#334155' }]}>
+                        ⏳ Held for Super Admin Review
+                      </Text>
+                      <Text style={styles.uploadVerifyToggleSub}>
+                        Uploaded questions will be saved as unverified and attributed to you ({currentUser?.name || currentUser?.username || 'Editor'}) until approved by Super Admin.
+                      </Text>
+                    </View>
+                  </View>
+                ) : (
+                  <TouchableOpacity
+                    style={styles.uploadVerifyToggleRow}
+                    onPress={() => setUploadMarkVerified(!uploadMarkVerified)}
+                    activeOpacity={0.8}
                   >
-                    {uploadMarkVerified && <Check size={11} color="#FFF" strokeWidth={3} />}
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.uploadVerifyToggleText}>
-                      ✅ Mark uploaded questions as Chapter-Verified
-                    </Text>
-                    <Text style={styles.uploadVerifyToggleSub}>
-                      Enables these questions immediately in Student Chapter-Wise Practice Mode.
-                    </Text>
-                  </View>
-                </TouchableOpacity>
+                    <View
+                      style={[
+                        styles.checkboxBoxSmall,
+                        uploadMarkVerified && { backgroundColor: '#059669', borderColor: '#059669' },
+                      ]}
+                    >
+                      {uploadMarkVerified && <Check size={11} color="#FFF" strokeWidth={3} />}
+                    </View>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.uploadVerifyToggleText}>
+                        ✅ Mark uploaded questions as Chapter-Verified
+                      </Text>
+                      <Text style={styles.uploadVerifyToggleSub}>
+                        Enables these questions immediately in Student Chapter-Wise Practice Mode.
+                      </Text>
+                    </View>
+                  </TouchableOpacity>
+                )}
 
                 <View style={styles.targetPreviewBadge}>
                   <Text style={styles.targetPreviewBadgeLabel}>Target Mapping:</Text>
                   <Text style={styles.targetPreviewBadgeTag}>
                     {uploadTargetSamhita} › {uploadTargetSthana} › {uploadTargetChapter}
                   </Text>
-                  {uploadMarkVerified && (
+                  {!isEditor && uploadMarkVerified && (
                     <Text style={styles.targetPreviewBadgeVerified}>✓ Chapter-Verified</Text>
+                  )}
+                  {isEditor && (
+                    <Text style={[styles.targetPreviewBadgeVerified, { backgroundColor: '#F1F5F9', color: '#64748B', borderColor: '#CBD5E1' }]}>
+                      ⏳ Pending Approval
+                    </Text>
                   )}
                 </View>
               </View>
@@ -2476,8 +2576,13 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                               <Text style={styles.sampleBadge}>
                                 {uploadTargetSamhita} › {uploadTargetSthana} › {uploadTargetChapter}
                               </Text>
-                              {uploadMarkVerified && (
+                              {!isEditor && uploadMarkVerified && (
                                 <Text style={styles.sampleVerifiedBadge}>✓ Chapter-Verified</Text>
+                              )}
+                              {isEditor && (
+                                <Text style={[styles.sampleVerifiedBadge, { backgroundColor: '#F1F5F9', color: '#64748B', borderColor: '#CBD5E1' }]}>
+                                  ⏳ Pending Approval
+                                </Text>
                               )}
                               {q.r ? <Text style={styles.sampleRefBadge}>{q.r}</Text> : null}
                               {shuffleInfo?.wasShuffled && (
@@ -2776,46 +2881,73 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                 </View>
               )}
 
-              {/* Chapter-Verified Toggle in Edit Modal */}
-              <TouchableOpacity
-                style={{
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 8,
-                  marginTop: 6,
-                  marginBottom: 12,
-                  padding: 9,
-                  borderRadius: 6,
-                  backgroundColor: isChapterVerifiedField ? '#ECFDF5' : '#F8FAFC',
-                  borderWidth: 1,
-                  borderColor: isChapterVerifiedField ? '#A7F3D0' : '#E2E8F0',
-                }}
-                onPress={() => setIsChapterVerifiedField(!isChapterVerifiedField)}
-                activeOpacity={0.8}
-              >
+              {/* Chapter-Verified Toggle in Edit Modal (Super Admin only; Editors hold for review) */}
+              {isEditor ? (
                 <View
-                  style={[
-                    styles.checkboxBoxSmall,
-                    isChapterVerifiedField && { backgroundColor: '#059669', borderColor: '#059669' },
-                  ]}
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 10,
+                    marginTop: 6,
+                    marginBottom: 12,
+                    padding: 10,
+                    borderRadius: 6,
+                    backgroundColor: '#F8FAFC',
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                  }}
                 >
-                  {isChapterVerifiedField && <Check size={11} color="#FFF" strokeWidth={3} />}
+                  <Clock size={16} color="#64748B" />
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#334155' }}>
+                      ⏳ Held for Super Admin Approval
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#64748B', marginTop: 2 }}>
+                      Questions saved by Question Editors are reviewed and verified by Super Admin before going live to students.
+                    </Text>
+                  </View>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text
-                    style={{
-                      fontSize: 13,
-                      fontWeight: '700',
-                      color: isChapterVerifiedField ? '#047857' : '#334155',
-                    }}
+              ) : (
+                <TouchableOpacity
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 8,
+                    marginTop: 6,
+                    marginBottom: 12,
+                    padding: 9,
+                    borderRadius: 6,
+                    backgroundColor: isChapterVerifiedField ? '#ECFDF5' : '#F8FAFC',
+                    borderWidth: 1,
+                    borderColor: isChapterVerifiedField ? '#A7F3D0' : '#E2E8F0',
+                  }}
+                  onPress={() => setIsChapterVerifiedField(!isChapterVerifiedField)}
+                  activeOpacity={0.8}
+                >
+                  <View
+                    style={[
+                      styles.checkboxBoxSmall,
+                      isChapterVerifiedField && { backgroundColor: '#059669', borderColor: '#059669' },
+                    ]}
                   >
-                    {isChapterVerifiedField ? '✓ Marked as Chapter-Verified' : 'Mark as Chapter-Verified'}
-                  </Text>
-                  <Text style={{ fontSize: 11, color: '#64748B' }}>
-                    Verified questions appear in Student Chapter-Wise Practice Mode.
-                  </Text>
-                </View>
-              </TouchableOpacity>
+                    {isChapterVerifiedField && <Check size={11} color="#FFF" strokeWidth={3} />}
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text
+                      style={{
+                        fontSize: 13,
+                        fontWeight: '700',
+                        color: isChapterVerifiedField ? '#047857' : '#334155',
+                      }}
+                    >
+                      {isChapterVerifiedField ? '✓ Marked as Chapter-Verified' : 'Mark as Chapter-Verified'}
+                    </Text>
+                    <Text style={{ fontSize: 11, color: '#64748B' }}>
+                      Verified questions appear in Student Chapter-Wise Practice Mode.
+                    </Text>
+                  </View>
+                </TouchableOpacity>
+              )}
 
               {/* Difficulty & Correct Answer */}
               <View style={styles.row2}>
@@ -3651,6 +3783,15 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                     },
                   ]
                 : []),
+              ...(editorUploadsQuestions.length > 0 && !isEditor
+                ? [
+                    {
+                      id: 'editor_uploads',
+                      label: `📝 Needs Review (Editor Uploads) (${editorUploadsQuestions.length})`,
+                      isEditorUploadsPill: true,
+                    },
+                  ]
+                : []),
             ].map((f) => (
               <TouchableOpacity
                 key={f.id}
@@ -3663,6 +3804,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                   (f as any).isMismatchPill && selectedTypeFilter === f.id && styles.filterChipMismatchActive,
                   (f as any).isBrokenPill && styles.filterChipBroken,
                   (f as any).isBrokenPill && selectedTypeFilter === f.id && styles.filterChipBrokenActive,
+                  (f as any).isEditorUploadsPill && styles.filterChipEditorUploads,
+                  (f as any).isEditorUploadsPill && selectedTypeFilter === f.id && styles.filterChipEditorUploadsActive,
                 ]}
                 onPress={() => setSelectedTypeFilter(f.id)}
               >
@@ -3676,6 +3819,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                     (f as any).isMismatchPill && selectedTypeFilter === f.id && styles.filterChipMismatchTextActive,
                     (f as any).isBrokenPill && styles.filterChipBrokenText,
                     (f as any).isBrokenPill && selectedTypeFilter === f.id && styles.filterChipBrokenTextActive,
+                    (f as any).isEditorUploadsPill && styles.filterChipEditorUploadsText,
+                    (f as any).isEditorUploadsPill && selectedTypeFilter === f.id && styles.filterChipEditorUploadsTextActive,
                   ]}
                 >
                   {f.label}
@@ -3814,6 +3959,58 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
           </View>
         )}
 
+        {/* Question Editor Uploads Awaiting Super Admin Review Alert */}
+        {editorUploadsQuestions.length > 0 && !isEditor && (
+          <View style={styles.editorUploadsBannerCard}>
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, flex: 1 }}>
+              <View style={styles.editorUploadsBannerIconWrap}>
+                <Clock size={18} color="#4338CA" />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.editorUploadsBannerTitle}>
+                  📝 {editorUploadsQuestions.length} Question(s) Awaiting Super Admin Review
+                </Text>
+                <Text style={styles.editorUploadsBannerText}>
+                  Questions added or uploaded by Question Editors are held as unverified until reviewed. Approved questions immediately become available in Student Chapter-Wise Practice.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.editorUploadsBannerActions}>
+              <TouchableOpacity
+                style={[
+                  styles.btnViewEditorUploads,
+                  selectedTypeFilter === 'editor_uploads' && styles.btnViewEditorUploadsActive,
+                ]}
+                onPress={() =>
+                  setSelectedTypeFilter(selectedTypeFilter === 'editor_uploads' ? 'all' : 'editor_uploads')
+                }
+                activeOpacity={0.8}
+              >
+                <Text
+                  style={[
+                    styles.btnViewEditorUploadsText,
+                    selectedTypeFilter === 'editor_uploads' && styles.btnViewEditorUploadsTextActive,
+                  ]}
+                >
+                  {selectedTypeFilter === 'editor_uploads' ? 'Show All Questions' : 'Review Questions'}
+                </Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.btnApproveAllBanner}
+                onPress={handleApproveAllEditorUploads}
+                activeOpacity={0.8}
+              >
+                <Check size={14} color="#FFF" strokeWidth={2.5} />
+                <Text style={styles.btnApproveAllBannerText}>
+                  ✓ Approve All ({editorUploadsQuestions.length})
+                </Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
         {/* Sticky Multi-Select Action Bar */}
         {selectedQuestionIds.size > 0 && (
           <View style={styles.multiSelectBar}>
@@ -3895,17 +4092,19 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                 )}
               </TouchableOpacity>
 
-              {/* 🗑️ Delete Selected (X) Red Button */}
-              <TouchableOpacity
-                style={styles.btnMultiSelectDelete}
-                onPress={() => setIsBulkDeleteModalOpen(true)}
-                activeOpacity={0.8}
-              >
-                <Trash2 size={13} color="#FFF" />
-                <Text style={styles.btnMultiSelectDeleteText}>
-                  Delete Selected ({selectedQuestionIds.size})
-                </Text>
-              </TouchableOpacity>
+              {/* 🗑️ Delete Selected (X) Red Button (Super Admin Only) */}
+              {!isEditor && (
+                <TouchableOpacity
+                  style={styles.btnMultiSelectDelete}
+                  onPress={() => setIsBulkDeleteModalOpen(true)}
+                  activeOpacity={0.8}
+                >
+                  <Trash2 size={13} color="#FFF" />
+                  <Text style={styles.btnMultiSelectDeleteText}>
+                    Delete Selected ({selectedQuestionIds.size})
+                  </Text>
+                </TouchableOpacity>
+              )}
 
               {/* Clear Selection Button */}
               <TouchableOpacity
@@ -4078,13 +4277,18 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                       {isQuestionChapterVerified(q) ? (
                         <TouchableOpacity
                           style={styles.badgeVerified}
-                          onPress={() => handleQuickToggleVerify(q)}
-                          activeOpacity={0.8}
+                          onPress={() => !isEditor && handleQuickToggleVerify(q)}
+                          activeOpacity={isEditor ? 1 : 0.8}
                           accessibilityLabel="Click to toggle verification status"
                         >
                           <Check size={10} color="#047857" strokeWidth={2.5} />
                           <Text style={styles.badgeVerifiedText}>✓ Chapter-Verified</Text>
                         </TouchableOpacity>
+                      ) : isEditor ? (
+                        <View style={styles.badgeUnverifiedHold}>
+                          <Clock size={10} color="#64748B" />
+                          <Text style={styles.badgeUnverifiedHoldText}>⏳ Pending Review</Text>
+                        </View>
                       ) : (
                         <TouchableOpacity
                           style={styles.badgeUnverifiedBtn}
@@ -4133,6 +4337,16 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                         </View>
                       )}
 
+                      {/* Added By Editor Tag */}
+                      {(q.created_by || q.createdBy) && (
+                        <View style={styles.badgeAddedBy}>
+                          <User size={10} color="#4338CA" />
+                          <Text style={styles.badgeAddedByText}>
+                            Added by: {q.created_by || q.createdBy}
+                          </Text>
+                        </View>
+                      )}
+
                       {/* Chapter Badge (High Contrast Fix) */}
                       <View style={styles.qChapterBadge}>
                         <Text style={styles.qChapterBadgeText}>{q.chapterName || String(q.ch)}</Text>
@@ -4146,8 +4360,21 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                       ) : null}
                     </View>
 
-                    {/* Action Buttons: Edit (Pencil) & Delete (Trash) */}
+                    {/* Action Buttons: Edit (Pencil), Approve (Super Admin only for unverified), & Delete (Trash) */}
                     <View style={styles.actionsCluster}>
+                      {/* 1-Click Approve button for Super Admin when question is unverified */}
+                      {!isEditor && !isQuestionChapterVerified(q) && (
+                        <TouchableOpacity
+                          style={styles.btnApproveSingle}
+                          onPress={() => handleApproveSingleQuestion(q)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityLabel={`Approve Question #${globalIndex}`}
+                        >
+                          <Check size={12} color="#047857" strokeWidth={2.5} />
+                          <Text style={styles.btnApproveSingleText}>Approve</Text>
+                        </TouchableOpacity>
+                      )}
+
                       <TouchableOpacity
                         style={styles.btnEdit}
                         onPress={() => handleStartEdit(q)}
@@ -4158,14 +4385,17 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                         <Text style={styles.btnEditText}>Edit</Text>
                       </TouchableOpacity>
 
-                      <TouchableOpacity
-                        style={styles.btnDelete}
-                        onPress={() => handleDeleteQuestion(q.id)}
-                        hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-                        accessibilityLabel={`Delete Question #${globalIndex}`}
-                      >
-                        <Trash2 size={14} color="#DC2626" />
-                      </TouchableOpacity>
+                      {/* Delete is ONLY for Super Admin */}
+                      {!isEditor && (
+                        <TouchableOpacity
+                          style={styles.btnDelete}
+                          onPress={() => handleDeleteQuestion(q.id)}
+                          hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                          accessibilityLabel={`Delete Question #${globalIndex}`}
+                        >
+                          <Trash2 size={14} color="#DC2626" />
+                        </TouchableOpacity>
+                      )}
                     </View>
                   </View>
 
@@ -5975,6 +6205,91 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '700',
   },
+  filterChipEditorUploads: {
+    backgroundColor: '#EEF2FF',
+    borderColor: '#C7D2FE',
+  },
+  filterChipEditorUploadsActive: {
+    backgroundColor: '#4338CA',
+    borderColor: '#3730A3',
+  },
+  filterChipEditorUploadsText: {
+    color: '#4338CA',
+    fontWeight: '700',
+  },
+  filterChipEditorUploadsTextActive: {
+    color: '#FFF',
+    fontWeight: '700',
+  },
+  editorUploadsBannerCard: {
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1.5,
+    borderColor: '#A5B4FC',
+    borderRadius: 10,
+    padding: 14,
+    marginBottom: 14,
+    gap: 10,
+  },
+  editorUploadsBannerIconWrap: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    backgroundColor: '#E0E7FF',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editorUploadsBannerTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#312E81',
+  },
+  editorUploadsBannerText: {
+    fontSize: 11,
+    color: '#3730A3',
+    marginTop: 2,
+    lineHeight: 15,
+  },
+  editorUploadsBannerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    justifyContent: 'flex-end',
+    flexWrap: 'wrap',
+  },
+  btnViewEditorUploads: {
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    backgroundColor: '#FFF',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+  },
+  btnViewEditorUploadsActive: {
+    backgroundColor: '#3730A3',
+    borderColor: '#3730A3',
+  },
+  btnViewEditorUploadsText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#4338CA',
+  },
+  btnViewEditorUploadsTextActive: {
+    color: '#FFF',
+  },
+  btnApproveAllBanner: {
+    paddingVertical: 7,
+    paddingHorizontal: 14,
+    borderRadius: 6,
+    backgroundColor: '#059669',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  btnApproveAllBannerText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#FFF',
+  },
   brokenBannerCard: {
     backgroundColor: '#FEF2F2',
     borderWidth: 1.5,
@@ -7053,6 +7368,54 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '600',
     color: '#94A3B8',
+  },
+  badgeUnverifiedHold: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  badgeUnverifiedHoldText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  badgeAddedBy: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#EEF2FF',
+    borderWidth: 1,
+    borderColor: '#C7D2FE',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 6,
+  },
+  badgeAddedByText: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#4338CA',
+  },
+  btnApproveSingle: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  btnApproveSingleText: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#047857',
   },
   uploadTargetCard: {
     backgroundColor: '#F8FAFC',

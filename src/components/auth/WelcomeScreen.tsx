@@ -56,7 +56,7 @@ export const WelcomeScreen: React.FC = () => {
         }
       } else {
         if (!email.trim()) {
-          setErrorMessage('Please enter your registered email address.');
+          setErrorMessage('Please enter your registered email address or staff username.');
           return;
         }
       }
@@ -187,7 +187,7 @@ export const WelcomeScreen: React.FC = () => {
                     loginMethod === 'email' && styles.methodPillTextActive,
                   ]}
                 >
-                  Email Address
+                  Email / Staff
                 </Text>
               </TouchableOpacity>
             </View>
@@ -234,7 +234,9 @@ export const WelcomeScreen: React.FC = () => {
             {/* Email Field (for Email login or Sign Up) */}
             {(!isSignUp && loginMethod === 'email') || isSignUp ? (
               <View style={styles.fieldGroup}>
-                <Text style={styles.fieldLabel}>Email Address</Text>
+                <Text style={styles.fieldLabel}>
+                  {isSignUp ? 'Email Address' : 'Email Address or Staff Username'}
+                </Text>
                 <View style={styles.inputWrapper}>
                   <Mail size={18} color={THEME.colors.muted} style={styles.inputIcon} />
                   <TextInput
@@ -244,7 +246,11 @@ export const WelcomeScreen: React.FC = () => {
                       setEmail(val);
                       if (errorMessage) setErrorMessage('');
                     }}
-                    placeholder="e.g. student@bams.com"
+                    placeholder={
+                      isSignUp
+                        ? 'e.g. student@bams.com'
+                        : 'e.g. admin@bams.com or staff username'
+                    }
                     placeholderTextColor={THEME.colors.muted}
                     keyboardType="email-address"
                     autoCapitalize="none"

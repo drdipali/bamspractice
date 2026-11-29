@@ -36,6 +36,7 @@ import {
 
 export interface AppContextType {
   currentUser: UserRecord | null;
+  setCurrentUser: (user: UserRecord | null) => void;
   logIn: (emailOrPhone: string, pass: string) => Promise<void>;
   signUp: (email: string, pass: string, phone?: string) => Promise<void>;
   logOut: () => Promise<void>;
@@ -204,7 +205,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const logIn = async (emailOrPhone: string, pass: string) => {
     const user = await backend.logIn(emailOrPhone, pass);
     setCurrentUser(user);
-    setView('build');
+    if (user.role === 'admin' || user.role === 'super_admin' || user.role === 'question_editor') {
+      setView('admin');
+    } else {
+      setView('build');
+    }
   };
 
   const signUp = async (email: string, pass: string, phone?: string) => {
@@ -726,6 +731,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         currentUser,
+        setCurrentUser,
         logIn,
         signUp,
         logOut,

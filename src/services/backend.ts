@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
-import { UserRecord, QuizAttemptRecord } from '../types/auth';
+import { UserRecord, QuizAttemptRecord, StaffAccount } from '../types/auth';
 import { Chapter, Question, MockBlueprintItem, SamhitaDef } from '../types';
 import { INITIAL_SEED_QUESTIONS } from './seedQuestions';
 import { ALL_CHAPTERS, RAW_TREE } from '../constants/syllabusData';
@@ -30,6 +30,7 @@ import {
 } from '../config/backendConfig';
 
 const USERS_STORAGE_KEY = 'bams_cloud_users_v1';
+const STAFF_ACCOUNTS_KEY = 'bams_staff_accounts_v1';
 const SESSION_STORAGE_KEY = 'bams_cloud_session_v1';
 const QUESTIONS_STORAGE_KEY = 'bams_cloud_questions_v1';
 const CUSTOM_QUESTIONS_STORAGE_KEY = 'bams_custom_questions_v3';
@@ -172,38 +173,55 @@ const SEED_USERS: UserRecord[] = [
     id: 'user_admin_001',
     email: 'admin@bams.com',
     phone: '7798660051',
-    role: 'admin',
+    name: 'Super Admin',
+    role: 'super_admin',
     createdAt: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
     lastActive: new Date().toISOString(),
-    quizCount: 0,
+    quizCount: 2,
     quizzes: [],
+    access_status: 'active',
   },
   {
     id: 'user_student_001',
     email: 'sharma.ayur@bams.com',
     phone: '9820012345',
+    name: 'Dr. Sharma Ayur',
+    role: 'student',
     createdAt: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
     lastActive: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
-    quizCount: 0,
+    quizCount: 5,
     quizzes: [],
+    trial_starts_at: new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString(),
+    access_status: 'locked',
   },
   {
     id: 'user_student_002',
     email: 'priya.bams@bams.com',
     phone: '9830067890',
+    name: 'Priya Patel',
+    role: 'student',
     createdAt: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
     lastActive: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-    quizCount: 0,
+    quizCount: 12,
     quizzes: [],
+    trial_starts_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
+    access_status: 'requested',
+    access_requested_at: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    access_request_note: 'Paid via GPay UPI Ref 9830021445',
   },
   {
     id: 'user_student_003',
     email: 'rahul.vaidya@bams.com',
     phone: '9840054321',
+    name: 'Rahul Vaidya',
+    role: 'student',
     createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
     lastActive: new Date(Date.now() - 1 * 60 * 60 * 1000).toISOString(),
-    quizCount: 0,
+    quizCount: 8,
     quizzes: [],
+    trial_starts_at: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString(),
+    subscription_expires_at: new Date(Date.now() + 28 * 24 * 60 * 60 * 1000).toISOString(),
+    access_status: 'active',
   },
 ];
 
@@ -220,16 +238,50 @@ const DEFAULT_PASSWORDS: Record<string, string> = {
   '9840054321': 'student123',
 };
 
+const DEFAULT_STAFF_ACCOUNTS: StaffAccount[] = [
+  {
+    id: 'staff_super_admin_001',
+    name: 'Super Admin',
+    username: 'admin@bams.com',
+    passcode: 'iamthebest@999',
+    role: 'super_admin',
+    is_active: true,
+    created_at: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+  {
+    id: 'staff_editor_001',
+    name: 'Staff Editor',
+    username: 'editor',
+    passcode: 'editor123',
+    role: 'question_editor',
+    is_active: true,
+    created_at: new Date(Date.now() - 5 * 24 * 60 * 60 * 1000).toISOString(),
+  },
+];
+
 /**
  * Checks whether a user possesses Administrator privileges
- * (matching admin role, admin email, or designated mobile number 7798660051).
+ * (matching admin/super_admin/question_editor role, admin email, or designated mobile number 7798660051).
  */
 export function isUserAdmin(user: UserRecord | null): boolean {
   if (!user) return false;
-  if (user.role === 'admin') return true;
+  if (user.role === 'admin' || user.role === 'super_admin' || user.role === 'question_editor') return true;
   if (user.email.toLowerCase() === 'admin@bams.com') return true;
   if (user.phone && user.phone.replace(/[^0-9]/g, '').slice(-10) === '7798660051') return true;
   return false;
+}
+
+export function isSuperAdmin(user: UserRecord | null): boolean {
+  if (!user) return false;
+  if (user.role === 'super_admin' || user.role === 'admin') return true;
+  if (user.email.toLowerCase() === 'admin@bams.com') return true;
+  if (user.phone && user.phone.replace(/[^0-9]/g, '').slice(-10) === '7798660051') return true;
+  return false;
+}
+
+export function isQuestionEditor(user: UserRecord | null): boolean {
+  if (!user) return false;
+  return user.role === 'question_editor';
 }
 
 function normalizeChapterLookupKey(raw: string): string {
@@ -489,6 +541,7 @@ class BackendService {
   private deletedQuestionIds: Set<string> = new Set();
   private manuallyVerifiedIds: Set<string> = new Set();
   private mockBlueprint: MockBlueprintItem[] = [];
+  private staffAccounts: StaffAccount[] = [];
   private isInitialized = false;
   private lastCloudSyncError: string | null = null;
   private isSyncingFromCloud: boolean = false;
@@ -554,7 +607,7 @@ class BackendService {
         await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
       }
 
-      // 2. Passwords
+      // 2. Passwords & Staff Accounts
       const storedPasswords = await AsyncStorage.getItem(PASSWORDS_KEY).catch(() => null);
       if (storedPasswords) {
         this.passwords = JSON.parse(storedPasswords);
@@ -562,6 +615,35 @@ class BackendService {
         this.passwords = { ...DEFAULT_PASSWORDS };
         await AsyncStorage.setItem(PASSWORDS_KEY, JSON.stringify(this.passwords)).catch(() => {});
       }
+
+      const storedStaff = await AsyncStorage.getItem(STAFF_ACCOUNTS_KEY).catch(() => null);
+      if (storedStaff) {
+        this.staffAccounts = JSON.parse(storedStaff);
+      } else {
+        this.staffAccounts = [...DEFAULT_STAFF_ACCOUNTS];
+        await AsyncStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(this.staffAccounts)).catch(() => {});
+      }
+
+      // Sync remote Supabase staff_accounts if configured
+      if (isRemoteSupabaseConfigured()) {
+        try {
+          const supaClient = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+          const { data: supaStaff, error: staffErr } = await supaClient.from('staff_accounts').select('*');
+          if (!staffErr && supaStaff && supaStaff.length > 0) {
+            this.staffAccounts = supaStaff;
+            await AsyncStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(this.staffAccounts)).catch(() => {});
+          }
+        } catch (supaErr) {
+          console.warn('[Backend] staff_accounts remote sync notice:', supaErr);
+        }
+      }
+
+      // Populate passwords from staff accounts
+      this.staffAccounts.forEach((sa) => {
+        if (sa.username && sa.passcode) {
+          this.passwords[sa.username.toLowerCase()] = sa.passcode;
+        }
+      });
 
       // Ensure Admin user and password are consistently kept up-to-date
       let admin = this.users.find(
@@ -792,14 +874,18 @@ class BackendService {
       }
     }
 
+    const nowIso = new Date().toISOString();
     const newUser: UserRecord = {
       id: `usr_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
       email: normalizedEmail,
       phone: cleanPhone ? cleanPhone.slice(-10) : undefined,
-      createdAt: new Date().toISOString(),
-      lastActive: new Date().toISOString(),
+      role: 'student',
+      createdAt: nowIso,
+      lastActive: nowIso,
       quizCount: 0,
       quizzes: [],
+      trial_starts_at: nowIso,
+      access_status: 'trial',
     };
 
     this.users.unshift(newUser);
@@ -813,6 +899,24 @@ class BackendService {
     await AsyncStorage.setItem(PASSWORDS_KEY, JSON.stringify(this.passwords));
     await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(newUser));
 
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client.from('users').upsert({
+          id: newUser.id,
+          email: newUser.email,
+          phone: newUser.phone,
+          role: 'student',
+          trial_starts_at: nowIso,
+          access_status: 'trial',
+          created_at: nowIso,
+          last_active: nowIso,
+        });
+      } catch (e) {
+        console.warn('[Backend] Supabase user registration notice:', e);
+      }
+    }
+
     return newUser;
   }
 
@@ -823,9 +927,10 @@ class BackendService {
     const digitsOnly = identifier.replace(/[^0-9]/g, '');
 
     if (!normalized) {
-      throw new Error('Please enter your email or mobile number.');
+      throw new Error('Please enter your email, mobile number, or staff username.');
     }
 
+    // 1. Super Admin Login
     const isAdminLogin =
       digitsOnly === '7798660051' ||
       digitsOnly.slice(-10) === '7798660051' ||
@@ -838,6 +943,7 @@ class BackendService {
       let admin = this.users.find(
         (u) =>
           u.role === 'admin' ||
+          u.role === 'super_admin' ||
           u.email.toLowerCase() === 'admin@bams.com' ||
           (u.phone && u.phone.replace(/[^0-9]/g, '').slice(-10) === '7798660051')
       );
@@ -846,15 +952,17 @@ class BackendService {
           id: 'user_admin_001',
           email: 'admin@bams.com',
           phone: '7798660051',
-          role: 'admin',
+          name: 'Super Admin',
+          role: 'super_admin',
           createdAt: new Date().toISOString(),
           lastActive: new Date().toISOString(),
           quizCount: 2,
           quizzes: [],
+          access_status: 'active',
         };
         this.users.unshift(admin);
       }
-      admin.role = 'admin';
+      admin.role = 'super_admin';
       admin.phone = '7798660051';
       admin.lastActive = new Date().toISOString();
       this.currentUser = admin;
@@ -864,7 +972,48 @@ class BackendService {
       return admin;
     }
 
-    // Match by email or 10-digit mobile number
+    // 2. Question Editor / Staff Account Login
+    const staffMatch = this.staffAccounts.find(
+      (sa) => sa.username.toLowerCase() === normalized
+    );
+    if (staffMatch) {
+      if (!staffMatch.is_active) {
+        throw new Error('This Question Editor account has been disabled or revoked by Super Admin.');
+      }
+      if (staffMatch.passcode !== password) {
+        throw new Error('Incorrect passcode for Question Editor. Please try again.');
+      }
+
+      let editorUser = this.users.find(
+        (u) => u.username?.toLowerCase() === normalized || u.id === staffMatch.id
+      );
+      if (!editorUser) {
+        editorUser = {
+          id: staffMatch.id,
+          name: staffMatch.name,
+          username: staffMatch.username,
+          email: staffMatch.username.includes('@') ? staffMatch.username : `${staffMatch.username}@bams.editor`,
+          role: staffMatch.role,
+          createdAt: staffMatch.created_at,
+          lastActive: new Date().toISOString(),
+          quizCount: 0,
+          quizzes: [],
+          access_status: 'active',
+        };
+        this.users.unshift(editorUser);
+      } else {
+        editorUser.role = staffMatch.role;
+        editorUser.name = staffMatch.name;
+        editorUser.username = staffMatch.username;
+        editorUser.lastActive = new Date().toISOString();
+      }
+      this.currentUser = editorUser;
+      await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users));
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(editorUser));
+      return editorUser;
+    }
+
+    // 3. Regular Student Login (Match by email or 10-digit mobile number)
     const user = this.users.find((u) => {
       if (u.email.toLowerCase() === normalized) return true;
       if (
@@ -879,7 +1028,7 @@ class BackendService {
 
     if (!user) {
       throw new Error(
-        'No account found with this email or mobile number. Please check your details or Sign Up.'
+        'No account found with this email, mobile, or editor username. Please check your details or Sign Up.'
       );
     }
 
@@ -892,6 +1041,12 @@ class BackendService {
 
     if (savedPassword && savedPassword !== password) {
       throw new Error('Incorrect password. Please try again.');
+    }
+
+    // Ensure trial_starts_at and access_status are present for older student records
+    if (!user.trial_starts_at && user.role !== 'admin' && user.role !== 'super_admin') {
+      user.trial_starts_at = user.createdAt || new Date().toISOString();
+      user.access_status = user.access_status || 'trial';
     }
 
     user.lastActive = new Date().toISOString();
@@ -945,6 +1100,396 @@ class BackendService {
   async getAllUsers(): Promise<UserRecord[]> {
     await this.initialize();
     return [...this.users];
+  }
+
+  /**
+   * Anti-Tamper Server Time Check
+   * Queries Supabase via REST HEAD or RPC to obtain authentic UTC server clock,
+   * falling back to local client clock only when completely offline.
+   */
+  async getServerTime(): Promise<number> {
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        // Try RPC if configured
+        const { data, error } = await client.rpc('get_server_time');
+        if (!error && data) {
+          const t = new Date(data).getTime();
+          if (!isNaN(t)) return t;
+        }
+        // Fallback: fetch response header 'date' from Supabase REST endpoint
+        const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/`, {
+          method: 'HEAD',
+          headers: { apikey: SUPABASE_CONFIG.anonKey },
+        });
+        const serverDate = res.headers.get('date');
+        if (serverDate) {
+          const t = new Date(serverDate).getTime();
+          if (!isNaN(t)) return t;
+        }
+      } catch (e) {
+        // Fallback to local clock
+      }
+    }
+    return Date.now();
+  }
+
+  /**
+   * Evaluates student access based on 24-hour trial and 1-12 month subscriptions.
+   * Access condition:
+   * (now < trial_starts_at + 24 hours) OR (subscription_expires_at IS NOT NULL AND now < subscription_expires_at).
+   */
+  checkStudentAccess(user: UserRecord | null, serverTimeMs?: number): {
+    hasAccess: boolean;
+    status: 'trial' | 'active' | 'requested' | 'locked';
+    remainingMs: number;
+    trialEndsAt?: string;
+    expiresAt?: string;
+    note?: string;
+  } {
+    if (!user) {
+      return { hasAccess: false, status: 'locked', remainingMs: 0 };
+    }
+
+    // Super Admins and Question Editors always have full access
+    if (
+      user.role === 'admin' ||
+      user.role === 'super_admin' ||
+      user.role === 'question_editor' ||
+      isUserAdmin(user)
+    ) {
+      return { hasAccess: true, status: 'active', remainingMs: Infinity };
+    }
+
+    const now = serverTimeMs || Date.now();
+
+    // 1. Check Paid / Granted Subscription
+    if (user.subscription_expires_at) {
+      const expiresMs = new Date(user.subscription_expires_at).getTime();
+      if (!isNaN(expiresMs) && now < expiresMs) {
+        return {
+          hasAccess: true,
+          status: 'active',
+          remainingMs: expiresMs - now,
+          expiresAt: user.subscription_expires_at,
+        };
+      }
+    }
+
+    // 2. Explicitly locked by Super Admin
+    if (user.access_status === 'locked') {
+      return {
+        hasAccess: false,
+        status: 'locked',
+        remainingMs: 0,
+        note: user.access_request_note || undefined,
+      };
+    }
+
+    // 3. Check 24-Hour Free Trial
+    const trialStartIso = user.trial_starts_at || user.createdAt || new Date(now).toISOString();
+    const trialStartMs = new Date(trialStartIso).getTime();
+    const trialEndMs = trialStartMs + 24 * 60 * 60 * 1000;
+
+    if (now < trialEndMs) {
+      return {
+        hasAccess: true,
+        status: 'trial',
+        remainingMs: trialEndMs - now,
+        trialEndsAt: new Date(trialEndMs).toISOString(),
+      };
+    }
+
+    // 4. Trial expired and student submitted access request
+    if (user.access_status === 'requested') {
+      return {
+        hasAccess: false,
+        status: 'requested',
+        remainingMs: 0,
+        note: user.access_request_note || undefined,
+      };
+    }
+
+    // 5. Expired trial / locked
+    return {
+      hasAccess: false,
+      status: 'locked',
+      remainingMs: 0,
+    };
+  }
+
+  /**
+   * Student sends "Request Access from Admin" with optional UPI / payment note
+   */
+  async requestStudentAccess(userId: string, note?: string): Promise<UserRecord> {
+    await this.initialize();
+    const user = this.users.find((u) => u.id === userId || u.email === userId);
+    if (!user) throw new Error('Student account not found.');
+
+    const nowIso = new Date().toISOString();
+    user.access_status = 'requested';
+    user.access_requested_at = nowIso;
+    user.access_request_note = note ? note.trim() : null;
+
+    if (this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
+      this.currentUser = { ...user };
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentUser)).catch(() => {});
+    }
+
+    await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client
+          .from('users')
+          .update({
+            access_status: 'requested',
+            access_requested_at: nowIso,
+            access_request_note: note ? note.trim() : null,
+          })
+          .eq('id', user.id);
+      } catch (e) {
+        console.warn('[Backend] Supabase request access update notice:', e);
+      }
+    }
+
+    return user;
+  }
+
+  /**
+   * Super Admin grants or extends 1–12 months subscription to a student
+   */
+  async grantSubscription(userId: string, months: number): Promise<UserRecord> {
+    await this.initialize();
+    const user = this.users.find((u) => u.id === userId || u.email === userId);
+    if (!user) throw new Error('User not found.');
+
+    const serverNow = await this.getServerTime();
+    let baseMs = serverNow;
+
+    // If currently active and in the future, extend from existing expiry date
+    if (user.subscription_expires_at) {
+      const curExpires = new Date(user.subscription_expires_at).getTime();
+      if (!isNaN(curExpires) && curExpires > serverNow) {
+        baseMs = curExpires;
+      }
+    }
+
+    const expiryDate = new Date(baseMs);
+    expiryDate.setMonth(expiryDate.getMonth() + months);
+    const expiryIso = expiryDate.toISOString();
+
+    user.subscription_expires_at = expiryIso;
+    user.access_status = 'active';
+
+    if (this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
+      this.currentUser = { ...user };
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentUser)).catch(() => {});
+    }
+
+    await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client
+          .from('users')
+          .update({
+            subscription_expires_at: expiryIso,
+            access_status: 'active',
+          })
+          .eq('id', user.id);
+      } catch (e) {
+        console.warn('[Backend] Supabase grant subscription notice:', e);
+      }
+    }
+
+    return user;
+  }
+
+  /**
+   * Super Admin locks or revokes student access
+   */
+  async revokeAccess(userId: string): Promise<UserRecord> {
+    await this.initialize();
+    const user = this.users.find((u) => u.id === userId || u.email === userId);
+    if (!user) throw new Error('User not found.');
+
+    user.subscription_expires_at = null;
+    user.access_status = 'locked';
+
+    if (this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
+      this.currentUser = { ...user };
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentUser)).catch(() => {});
+    }
+
+    await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client
+          .from('users')
+          .update({
+            subscription_expires_at: null,
+            access_status: 'locked',
+          })
+          .eq('id', user.id);
+      } catch (e) {
+        console.warn('[Backend] Supabase revoke access notice:', e);
+      }
+    }
+
+    return user;
+  }
+
+  /**
+   * Refreshes the user record from cloud database (e.g. for student Refresh Status button)
+   */
+  async refreshUserProfile(userId: string): Promise<UserRecord> {
+    await this.initialize();
+    let user = this.users.find((u) => u.id === userId || u.email === userId);
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const { data, error } = await client
+          .from('users')
+          .select('*')
+          .or(`id.eq.${userId},email.eq.${userId}`)
+          .maybeSingle();
+
+        if (!error && data) {
+          if (user) {
+            user.subscription_expires_at = data.subscription_expires_at;
+            user.access_status = data.access_status;
+            user.trial_starts_at = data.trial_starts_at || user.trial_starts_at;
+            user.access_requested_at = data.access_requested_at;
+            user.access_request_note = data.access_request_note;
+          }
+        }
+      } catch (e) {
+        // Fallback
+      }
+    }
+
+    if (user && this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
+      this.currentUser = { ...user };
+      await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentUser)).catch(() => {});
+    }
+
+    return user || this.currentUser!;
+  }
+
+  // ==========================================
+  // STAFF ACCOUNTS & QUESTION EDITOR MANAGEMENT
+  // ==========================================
+
+  async getStaffAccounts(): Promise<StaffAccount[]> {
+    await this.initialize();
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const { data, error } = await client.from('staff_accounts').select('*');
+        if (!error && data && data.length > 0) {
+          this.staffAccounts = data;
+          await AsyncStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(this.staffAccounts)).catch(() => {});
+        }
+      } catch (e) {}
+    }
+    return [...this.staffAccounts];
+  }
+
+  async createStaffAccount(data: { name: string; username: string; passcode: string }): Promise<StaffAccount> {
+    await this.initialize();
+    const cleanUsername = data.username.trim().toLowerCase();
+    const cleanName = data.name.trim();
+    const cleanPasscode = data.passcode.trim();
+
+    if (!cleanName || !cleanUsername || !cleanPasscode) {
+      throw new Error('Please fill in Name, Username, and Passcode.');
+    }
+
+    if (this.staffAccounts.some((sa) => sa.username.toLowerCase() === cleanUsername)) {
+      throw new Error(`An account with username "${cleanUsername}" already exists.`);
+    }
+
+    const newStaff: StaffAccount = {
+      id: `staff_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      name: cleanName,
+      username: cleanUsername,
+      passcode: cleanPasscode,
+      role: 'question_editor',
+      is_active: true,
+      created_at: new Date().toISOString(),
+    };
+
+    this.staffAccounts.push(newStaff);
+    this.passwords[cleanUsername] = cleanPasscode;
+    await AsyncStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(this.staffAccounts)).catch(() => {});
+    await AsyncStorage.setItem(PASSWORDS_KEY, JSON.stringify(this.passwords)).catch(() => {});
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client.from('staff_accounts').insert({
+          id: newStaff.id,
+          name: newStaff.name,
+          username: newStaff.username,
+          passcode: newStaff.passcode,
+          role: newStaff.role,
+          is_active: true,
+          created_at: newStaff.created_at,
+        });
+      } catch (e) {
+        console.warn('[Backend] Supabase create staff_account notice:', e);
+      }
+    }
+
+    return newStaff;
+  }
+
+  async toggleStaffAccountStatus(id: string, isActive: boolean): Promise<void> {
+    await this.initialize();
+    const sa = this.staffAccounts.find((a) => a.id === id);
+    if (!sa) return;
+
+    sa.is_active = isActive;
+    await AsyncStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(this.staffAccounts)).catch(() => {});
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client.from('staff_accounts').update({ is_active: isActive }).eq('id', id);
+      } catch (e) {
+        console.warn('[Backend] Supabase update staff_account notice:', e);
+      }
+    }
+  }
+
+  async deleteStaffAccount(id: string): Promise<void> {
+    await this.initialize();
+    this.staffAccounts = this.staffAccounts.filter((a) => a.id !== id);
+    await AsyncStorage.setItem(STAFF_ACCOUNTS_KEY, JSON.stringify(this.staffAccounts)).catch(() => {});
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        await client.from('staff_accounts').delete().eq('id', id);
+      } catch (e) {}
+    }
+  }
+
+  /**
+   * Returns how many questions were added or uploaded by this editor
+   */
+  getEditorQuestionCount(editorNameOrUsername: string): number {
+    const target = editorNameOrUsername.toLowerCase().trim();
+    return this.questions.filter((q) => {
+      const creator = (q.created_by || q.createdBy || '').toLowerCase().trim();
+      return creator === target;
+    }).length;
   }
 
   // ==========================================
@@ -1264,7 +1809,12 @@ class BackendService {
     await this.initialize();
 
     const id = `q_custom_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-    const isVerified = Boolean(questionData.is_chapter_verified ?? questionData.isChapterVerified);
+    const isEditor = this.currentUser?.role === 'question_editor';
+    const creatorName = isEditor
+      ? (this.currentUser?.name || this.currentUser?.username || 'Editor')
+      : (questionData.created_by || questionData.createdBy);
+    const isVerified = isEditor ? false : Boolean(questionData.is_chapter_verified ?? questionData.isChapterVerified);
+
     const newQuestion: Question = {
       id,
       ...questionData,
@@ -1272,6 +1822,8 @@ class BackendService {
       chapterName: questionData.chapterName || questionData.ch.toString(),
       is_chapter_verified: isVerified,
       isChapterVerified: isVerified,
+      created_by: creatorName || undefined,
+      createdBy: creatorName || undefined,
       createdAt: new Date().toISOString(),
     };
 
@@ -1288,6 +1840,10 @@ class BackendService {
 
     const addedQuestions: Question[] = [];
     const errors: string[] = [];
+    const isEditor = this.currentUser?.role === 'question_editor';
+    const creatorName = isEditor
+      ? (this.currentUser?.name || this.currentUser?.username || 'Editor')
+      : undefined;
 
     newQuestions.forEach((qData, idx) => {
       if (!qData.chapterName || !qData.stem || !qData.o || qData.o.length < 4) {
@@ -1296,7 +1852,9 @@ class BackendService {
       }
 
       const id = `q_custom_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
-      const isVerified = Boolean(qData.is_chapter_verified ?? qData.isChapterVerified);
+      const rowCreator = creatorName || qData.created_by || qData.createdBy;
+      const isVerified = isEditor ? false : Boolean(qData.is_chapter_verified ?? qData.isChapterVerified);
+
       addedQuestions.push({
         id,
         ...qData,
@@ -1304,6 +1862,8 @@ class BackendService {
         chapterName: qData.chapterName,
         is_chapter_verified: isVerified,
         isChapterVerified: isVerified,
+        created_by: rowCreator || undefined,
+        createdBy: rowCreator || undefined,
         createdAt: new Date().toISOString(),
       });
     });
@@ -1333,6 +1893,11 @@ class BackendService {
   }> {
     await this.initialize();
 
+    const isEditor = this.currentUser?.role === 'question_editor';
+    const editorCreator = isEditor
+      ? (this.currentUser?.name || this.currentUser?.username || 'Editor')
+      : undefined;
+
     // Map existing questions by normalized stem
     const existingStemMap = new Map<string, Question>();
     this.questions.forEach((q) => {
@@ -1353,6 +1918,7 @@ class BackendService {
 
       const key = normalizeQuestionStem(qData.stem);
       const existing = key ? existingStemMap.get(key) : undefined;
+      const rowCreator = editorCreator || qData.created_by || qData.createdBy || existing?.created_by;
 
       if (existing) {
         if (duplicateAction === 'skip') {
@@ -1369,12 +1935,14 @@ class BackendService {
             qData.isManuallyVerified ||
             qData.manually_edited
           );
-          const isVerified =
-            qData.is_chapter_verified !== undefined
-              ? qData.is_chapter_verified
-              : qData.isChapterVerified !== undefined
-              ? qData.isChapterVerified
-              : existing.is_chapter_verified;
+          const isVerified = isEditor
+            ? false
+            : qData.is_chapter_verified !== undefined
+            ? qData.is_chapter_verified
+            : qData.isChapterVerified !== undefined
+            ? qData.isChapterVerified
+            : existing.is_chapter_verified;
+
           const updated: Question = {
             ...existing,
             ...qData,
@@ -1386,6 +1954,8 @@ class BackendService {
             is_manually_verified: isManual,
             isManuallyVerified: isManual,
             manually_edited: isManual,
+            created_by: rowCreator || undefined,
+            createdBy: rowCreator || undefined,
           };
 
           const qIdx = this.questions.findIndex((q) => String(q.id) === strId);
@@ -1399,7 +1969,7 @@ class BackendService {
       } else {
         // Brand new question to insert
         const newId = `q_custom_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
-        const isVerified = Boolean(qData.is_chapter_verified ?? qData.isChapterVerified);
+        const isVerified = isEditor ? false : Boolean(qData.is_chapter_verified ?? qData.isChapterVerified);
         const newQ: Question = {
           id: newId,
           ...qData,
@@ -1407,6 +1977,8 @@ class BackendService {
           chapterName: qData.chapterName || 'Uncategorized / Needs Review > General > Chapter 1',
           is_chapter_verified: isVerified,
           isChapterVerified: isVerified,
+          created_by: rowCreator || undefined,
+          createdBy: rowCreator || undefined,
           createdAt: now,
         };
         toInsert.push(newQ);
@@ -1438,6 +2010,9 @@ class BackendService {
 
   async deleteQuestion(id: string | number): Promise<void> {
     await this.initialize();
+    if (this.currentUser?.role === 'question_editor') {
+      throw new Error('Question editors are not permitted to delete questions.');
+    }
     const strId = String(id);
     this.deletedQuestionIds.add(strId);
     this.questions = this.questions.filter((q) => String(q.id) !== strId);
@@ -1453,6 +2028,9 @@ class BackendService {
     onProgress?: (deleted: number, total: number) => void
   ): Promise<number> {
     await this.initialize();
+    if (this.currentUser?.role === 'question_editor') {
+      throw new Error('Question editors are not permitted to delete questions.');
+    }
     const idSet = new Set(ids.map((id) => String(id)));
     if (idSet.size === 0) return 0;
 
@@ -1538,12 +2116,14 @@ class BackendService {
     }
 
     const existing = this.questions[index];
-    const isVerified =
-      patch.is_chapter_verified !== undefined
-        ? patch.is_chapter_verified
-        : patch.isChapterVerified !== undefined
-        ? patch.isChapterVerified
-        : existing.is_chapter_verified;
+    const isEditor = this.currentUser?.role === 'question_editor';
+    const isVerified = isEditor
+      ? false
+      : patch.is_chapter_verified !== undefined
+      ? patch.is_chapter_verified
+      : patch.isChapterVerified !== undefined
+      ? patch.isChapterVerified
+      : existing.is_chapter_verified;
 
     const isManual =
       patch.is_manually_verified !== undefined
@@ -1569,6 +2149,8 @@ class BackendService {
       is_manually_verified: isManual,
       isManuallyVerified: isManual,
       manually_edited: isManual,
+      created_by: existing.created_by || (isEditor ? (this.currentUser?.name || this.currentUser?.username) : undefined),
+      createdBy: existing.createdBy || (isEditor ? (this.currentUser?.name || this.currentUser?.username) : undefined),
     };
 
     this.questions[index] = updated;

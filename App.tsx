@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
@@ -8,13 +8,29 @@ import { BuilderScreen } from './src/components/builder/BuilderScreen';
 import { QuizScreen } from './src/components/quiz/QuizScreen';
 import { ResultsScreen } from './src/components/results/ResultsScreen';
 import { AdminDashboard } from './src/components/admin/AdminDashboard';
+import { SubscriptionLockScreen } from './src/components/student/SubscriptionLockScreen';
+import { backend, isUserAdmin } from './src/services/backend';
 import { THEME } from './src/constants/theme';
 
 const MainNavigator: React.FC = () => {
   const { view, currentUser } = useApp();
+  const [serverTime, setServerTime] = useState<number>(Date.now());
+
+  useEffect(() => {
+    backend.getServerTime().then((t) => setServerTime(t));
+  }, [currentUser]);
 
   if (!currentUser || view === 'auth') {
     return <WelcomeScreen />;
+  }
+
+  // Check student access (if not admin/staff)
+  const isStaff = isUserAdmin(currentUser);
+  const studentAccess = backend.checkStudentAccess(currentUser, serverTime);
+
+  // If student access expired/locked, lock builder/quiz/results screens and show SubscriptionLockScreen
+  if (!isStaff && !studentAccess.hasAccess && view !== 'admin') {
+    return <SubscriptionLockScreen />;
   }
 
   return (

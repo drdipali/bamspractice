@@ -25,14 +25,21 @@ import {
   X,
   Sparkles,
   Layers,
+  Lock,
+  Unlock,
+  Bell,
+  Check,
+  UserCheck,
+  UserPlus,
 } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { UserRecord } from '../../types/auth';
-import { backend } from '../../services/backend';
+import { backend, isQuestionEditor, isSuperAdmin, isUserAdmin } from '../../services/backend';
 import { useApp } from '../../context/AppContext';
 import { QuestionManagement } from './QuestionManagement';
 import { AdminMockBlueprint } from './AdminMockBlueprint';
 import { AISettingsModal } from './AISettingsModal';
+import { ManageEditorsModal } from './ManageEditorsModal';
 import { GeminiService } from '../../services/gemini';
 
 export const AdminDashboard: React.FC = () => {
@@ -43,7 +50,20 @@ export const AdminDashboard: React.FC = () => {
   const [query, setQuery] = useState('');
   const [expandedUserId, setExpandedUserId] = useState<string | null>(null);
   const [isAISettingsOpen, setIsAISettingsOpen] = useState(false);
+  const [isManageEditorsOpen, setIsManageEditorsOpen] = useState(false);
   const [hasAIKey, setHasAIKey] = useState(false);
+  const [serverTime, setServerTime] = useState<number>(Date.now());
+  const [userFilter, setUserFilter] = useState<'all' | 'pending'>('all');
+  const [selectedDurations, setSelectedDurations] = useState<Record<string, number>>({});
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+
+  const isEditor = isQuestionEditor(currentUser);
+  const isSuper = isSuperAdmin(currentUser);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(null), 3500);
+  };
 
   const checkAIKey = async () => {
     try {
@@ -55,6 +75,8 @@ export const AdminDashboard: React.FC = () => {
   const loadData = async () => {
     setLoading(true);
     try {
+      const sTime = await backend.getServerTime();
+      setServerTime(sTime);
       const all = await backend.getAllUsers();
       setUsers(all);
     } catch (e) {
@@ -69,16 +91,52 @@ export const AdminDashboard: React.FC = () => {
     checkAIKey();
   }, []);
 
-  // Filtered users
+  // Pending access requests
+  const pendingUsers = useMemo(() => {
+    return users.filter((u) => u.access_status === 'requested');
+  }, [users]);
+
+  // Filtered users by query & pending tab
   const filteredUsers = useMemo(() => {
+    let list = userFilter === 'pending' ? pendingUsers : users;
     const q = query.trim().toLowerCase();
-    if (!q) return users;
-    return users.filter(
+    if (!q) return list;
+    return list.filter(
       (u) =>
         u.email.toLowerCase().includes(q) ||
-        (u.phone && u.phone.includes(q))
+        (u.name && u.name.toLowerCase().includes(q)) ||
+        (u.phone && u.phone.includes(q)) ||
+        (u.access_request_note && u.access_request_note.toLowerCase().includes(q))
     );
-  }, [users, query]);
+  }, [users, pendingUsers, userFilter, query]);
+
+  // Handle granting / extending subscription (1 - 12 months)
+  const handleGrantSubscription = async (userId: string) => {
+    const months = selectedDurations[userId] || 1;
+    try {
+      const updated = await backend.grantSubscription(userId, months);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      showToast(`✓ Granted ${months} month(s) subscription to ${updated.email}!`);
+    } catch (err: any) {
+      alert(`Failed to grant subscription: ${err.message}`);
+    }
+  };
+
+  // Handle revoking / locking access
+  const handleRevokeAccess = async (userId: string) => {
+    const user = users.find((u) => u.id === userId);
+    if (!user) return;
+    const confirmed = confirm(`Are you sure you want to lock and revoke access for ${user.email}?`);
+    if (!confirmed) return;
+
+    try {
+      const updated = await backend.revokeAccess(userId);
+      setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
+      showToast(`🔒 Access locked for ${updated.email}.`);
+    } catch (err: any) {
+      alert(`Failed to revoke access: ${err.message}`);
+    }
+  };
 
   // High-level analytics metrics
   const metrics = useMemo(() => {
@@ -107,23 +165,25 @@ export const AdminDashboard: React.FC = () => {
     };
   }, [users]);
 
-  const formatDate = (isoString: string) => {
+  const formatDate = (isoString?: string | null) => {
+    if (!isoString) return '—';
     try {
       const d = new Date(isoString);
-      return d.toLocaleDateString(undefined, {
+      return d.toLocaleDateString('en-IN', {
+        day: '2-digit',
         month: 'short',
-        day: 'numeric',
         year: 'numeric',
       });
     } catch {
-      return isoString.slice(0, 10);
+      return isoString;
     }
   };
 
-  const formatTime = (isoString: string) => {
+  const formatTime = (isoString?: string | null) => {
+    if (!isoString) return '';
     try {
       const d = new Date(isoString);
-      return d.toLocaleTimeString(undefined, {
+      return d.toLocaleTimeString('en-IN', {
         hour: '2-digit',
         minute: '2-digit',
       });
@@ -154,19 +214,32 @@ export const AdminDashboard: React.FC = () => {
         </View>
 
         <View style={styles.headerActions}>
-          <TouchableOpacity
-            style={styles.aiSettingsBtn}
-            onPress={() => setIsAISettingsOpen(true)}
-            activeOpacity={0.7}
-          >
-            <Sparkles size={14} color="#D97706" />
-            <Text style={styles.aiSettingsBtnText}>AI Settings</Text>
-            {hasAIKey ? (
-              <View style={styles.aiKeyDotActive} />
-            ) : (
-              <View style={styles.aiKeyDotInactive} />
-            )}
-          </TouchableOpacity>
+          {isSuper && (
+            <TouchableOpacity
+              style={styles.manageEditorsBtn}
+              onPress={() => setIsManageEditorsOpen(true)}
+              activeOpacity={0.7}
+            >
+              <Users size={14} color="#047857" />
+              <Text style={styles.manageEditorsBtnText}>👥 Manage Editors</Text>
+            </TouchableOpacity>
+          )}
+
+          {!isEditor && (
+            <TouchableOpacity
+              style={styles.aiSettingsBtn}
+              onPress={() => setIsAISettingsOpen(true)}
+              activeOpacity={0.7}
+            >
+              <Sparkles size={14} color="#D97706" />
+              <Text style={styles.aiSettingsBtnText}>AI Settings</Text>
+              {hasAIKey ? (
+                <View style={styles.aiKeyDotActive} />
+              ) : (
+                <View style={styles.aiKeyDotInactive} />
+              )}
+            </TouchableOpacity>
+          )}
 
           <TouchableOpacity
             style={styles.refreshBtn}
@@ -192,6 +265,13 @@ export const AdminDashboard: React.FC = () => {
           </TouchableOpacity>
         </View>
       </View>
+
+      {/* Floating Toast Message */}
+      {toastMessage && (
+        <View style={styles.toastContainer}>
+          <Text style={styles.toastText}>{toastMessage}</Text>
+        </View>
+      )}
 
       {/* Admin Tab Switcher */}
       <View style={styles.navTabsBar}>
@@ -223,16 +303,23 @@ export const AdminDashboard: React.FC = () => {
           </View>
         </TouchableOpacity>
 
-        <TouchableOpacity
-          style={[styles.navTab, activeTab === 'users' && styles.navTabActive]}
-          onPress={() => setActiveTab('users')}
-          activeOpacity={0.7}
-        >
-          <Users size={15} color={activeTab === 'users' ? THEME.colors.brand : THEME.colors.muted} />
-          <Text style={[styles.navTabText, activeTab === 'users' && styles.navTabTextActive]}>
-            User Directory & Activity ({users.length})
-          </Text>
-        </TouchableOpacity>
+        {!isEditor && (
+          <TouchableOpacity
+            style={[styles.navTab, activeTab === 'users' && styles.navTabActive]}
+            onPress={() => setActiveTab('users')}
+            activeOpacity={0.7}
+          >
+            <Users size={15} color={activeTab === 'users' ? THEME.colors.brand : THEME.colors.muted} />
+            <Text style={[styles.navTabText, activeTab === 'users' && styles.navTabTextActive]}>
+              User Directory &amp; Activity ({users.length})
+            </Text>
+            {pendingUsers.length > 0 && (
+              <View style={styles.pendingTabBadge}>
+                <Text style={styles.pendingTabBadgeText}>🔔 {pendingUsers.length}</Text>
+              </View>
+            )}
+          </TouchableOpacity>
+        )}
       </View>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
@@ -269,7 +356,7 @@ export const AdminDashboard: React.FC = () => {
           </View>
         </View>
 
-        {/* Search Bar */}
+        {/* Search Bar & Requests Filter */}
         <View style={styles.searchSection}>
           <View style={styles.searchBar}>
             <Search size={18} color={THEME.colors.muted} />
@@ -288,16 +375,62 @@ export const AdminDashboard: React.FC = () => {
               </TouchableOpacity>
             ) : null}
           </View>
+
+          {/* User Directory Filter Pills */}
+          <View style={styles.userFilterRow}>
+            <TouchableOpacity
+              style={[styles.userFilterPill, userFilter === 'all' && styles.userFilterPillActive]}
+              onPress={() => setUserFilter('all')}
+              activeOpacity={0.7}
+            >
+              <Text
+                style={[
+                  styles.userFilterPillText,
+                  userFilter === 'all' && styles.userFilterPillTextActive,
+                ]}
+              >
+                All Users ({users.length})
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[
+                styles.userFilterPill,
+                userFilter === 'pending' && styles.userFilterPillPendingActive,
+                pendingUsers.length > 0 && styles.userFilterPillPendingAlert,
+              ]}
+              onPress={() => setUserFilter('pending')}
+              activeOpacity={0.7}
+            >
+              <Bell
+                size={13}
+                color={userFilter === 'pending' || pendingUsers.length > 0 ? '#C2410C' : THEME.colors.muted}
+              />
+              <Text
+                style={[
+                  styles.userFilterPillText,
+                  (userFilter === 'pending' || pendingUsers.length > 0) && {
+                    color: '#C2410C',
+                    fontWeight: '700',
+                  },
+                ]}
+              >
+                🔔 Pending Requests ({pendingUsers.length})
+              </Text>
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Users Table / List */}
         <View style={styles.tableCard}>
           <View style={styles.tableHeaderRow}>
             <Text style={styles.tableTitle}>
-              All Registered Users ({filteredUsers.length})
+              {userFilter === 'pending' ? '🔔 Pending Student Access Requests' : 'All Registered Users'} ({filteredUsers.length})
             </Text>
             <Text style={styles.tableSubtitle}>
-              Cloud database live user synchronization
+              {userFilter === 'pending'
+                ? 'Review payment references and grant 1–12 month access passes'
+                : 'Cloud database live user synchronization & subscription controls'}
             </Text>
           </View>
 
@@ -309,116 +442,226 @@ export const AdminDashboard: React.FC = () => {
           ) : filteredUsers.length === 0 ? (
             <View style={styles.emptyBox}>
               <Text style={styles.emptyText}>
-                No users found matching "{query}".
+                {userFilter === 'pending'
+                  ? 'No pending student access requests. All students are active or in trial!'
+                  : `No users found matching "${query}".`}
               </Text>
             </View>
           ) : (
             <View style={styles.userList}>
               {filteredUsers.map((user) => {
                 const isExpanded = expandedUserId === user.id;
-                const isAdmin = user.email.toLowerCase() === 'admin@bams.com';
+                const isAdmin = user.email.toLowerCase() === 'admin@bams.com' || user.role === 'admin' || user.role === 'super_admin';
+                const isEditorUser = user.role === 'question_editor';
+                const isStudent = !isAdmin && !isEditorUser;
+                const access = backend.checkStudentAccess(user, serverTime);
+                const curMonths = selectedDurations[user.id] || 1;
 
                 return (
                   <View key={user.id} style={styles.userItem}>
-                    <TouchableOpacity
-                      style={styles.userRow}
-                      onPress={() =>
-                        setExpandedUserId(isExpanded ? null : user.id)
-                      }
-                      activeOpacity={0.7}
-                    >
-                      <View style={styles.userMainCol}>
-                        <View style={styles.userEmailRow}>
-                          <Text style={styles.userEmail}>{user.email}</Text>
-                          {user.phone ? (
-                            <View style={styles.phoneTag}>
-                              <Phone size={10} color="#1E40AF" />
-                              <Text style={styles.phoneTagText}>+91 {user.phone}</Text>
+                    <View style={styles.userCardContent}>
+                      <TouchableOpacity
+                        style={styles.userRow}
+                        onPress={() =>
+                          setExpandedUserId(isExpanded ? null : user.id)
+                        }
+                        activeOpacity={0.7}
+                      >
+                        <View style={styles.userMainCol}>
+                          <View style={styles.userEmailRow}>
+                            <Text style={styles.userEmail}>{user.name ? `${user.name} (${user.email})` : user.email}</Text>
+                            {user.phone ? (
+                              <View style={styles.phoneTag}>
+                                <Phone size={10} color="#1E40AF" />
+                                <Text style={styles.phoneTagText}>+91 {user.phone}</Text>
+                              </View>
+                            ) : null}
+
+                            {/* Role & Subscription Status Badges */}
+                            {isAdmin ? (
+                              <View style={styles.adminTag}>
+                                <Text style={styles.adminTagText}>SUPER ADMIN</Text>
+                              </View>
+                            ) : isEditorUser ? (
+                              <View style={styles.editorTag}>
+                                <Text style={styles.editorTagText}>QUESTION EDITOR</Text>
+                              </View>
+                            ) : (
+                              <>
+                                {user.subscription_expires_at && access.status === 'active' ? (
+                                  <View style={styles.badgeSubActive}>
+                                    <Check size={10} color="#15803D" strokeWidth={3} />
+                                    <Text style={styles.badgeSubActiveText}>
+                                      Active until {formatDate(user.subscription_expires_at)}
+                                    </Text>
+                                  </View>
+                                ) : user.access_status === 'requested' ? (
+                                  <View style={styles.badgeSubRequested}>
+                                    <Bell size={10} color="#C2410C" />
+                                    <Text style={styles.badgeSubRequestedText}>
+                                      🔔 Requested
+                                    </Text>
+                                  </View>
+                                ) : access.status === 'trial' ? (
+                                  <View style={styles.badgeSubTrial}>
+                                    <Clock size={10} color="#B45309" />
+                                    <Text style={styles.badgeSubTrialText}>
+                                      Trial ({Math.max(1, Math.round(access.remainingMs / 3600000))}h left)
+                                    </Text>
+                                  </View>
+                                ) : (
+                                  <View style={styles.badgeSubLocked}>
+                                    <Lock size={10} color="#DC2626" />
+                                    <Text style={styles.badgeSubLockedText}>
+                                      Locked / Expired
+                                    </Text>
+                                  </View>
+                                )}
+                              </>
+                            )}
+                          </View>
+
+                          <View style={styles.userMetaRow}>
+                            <View style={styles.metaBadge}>
+                              <Calendar size={11} color={THEME.colors.muted} />
+                              <Text style={styles.metaText}>
+                                Joined: {formatDate(user.createdAt)}
+                              </Text>
                             </View>
-                          ) : null}
-                          {isAdmin && (
-                            <View style={styles.adminTag}>
-                              <Text style={styles.adminTagText}>ADMIN</Text>
+                            <View style={styles.metaBadge}>
+                              <Clock size={11} color={THEME.colors.muted} />
+                              <Text style={styles.metaText}>
+                                Active: {formatDate(user.lastActive)}
+                              </Text>
                             </View>
+                          </View>
+                        </View>
+
+                        <View style={styles.userRightCol}>
+                          <View style={styles.quizCountBadge}>
+                            <Text style={styles.quizCountNumber}>
+                              {user.quizCount || 0}
+                            </Text>
+                            <Text style={styles.quizCountLabel}>
+                              {user.quizCount === 1 ? 'Quiz' : 'Quizzes'}
+                            </Text>
+                          </View>
+
+                          {isExpanded ? (
+                            <ChevronDown size={18} color={THEME.colors.muted} />
+                          ) : (
+                            <ChevronRight size={18} color={THEME.colors.muted} />
                           )}
                         </View>
-                        <View style={styles.userMetaRow}>
-                          <View style={styles.metaBadge}>
-                            <Calendar size={11} color={THEME.colors.muted} />
-                            <Text style={styles.metaText}>
-                              Joined: {formatDate(user.createdAt)}
-                            </Text>
+                      </TouchableOpacity>
+
+                      {/* Payment Reference / Request Note Box */}
+                      {user.access_request_note ? (
+                        <View style={styles.noteCard}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                            <Bell size={12} color="#C2410C" />
+                            <Text style={styles.noteCardLabel}>Payment Reference / Student Note:</Text>
+                            {user.access_requested_at && (
+                              <Text style={styles.noteCardTime}>({formatDate(user.access_requested_at)} {formatTime(user.access_requested_at)})</Text>
+                            )}
                           </View>
-                          <View style={styles.metaBadge}>
-                            <Clock size={11} color={THEME.colors.muted} />
-                            <Text style={styles.metaText}>
-                              Active: {formatDate(user.lastActive)}
-                            </Text>
+                          <Text style={styles.noteCardContent}>"{user.access_request_note}"</Text>
+                        </View>
+                      ) : null}
+
+                      {/* 1–12 Month Subscription Controls (For Student Accounts) */}
+                      {isStudent && (
+                        <View style={styles.subActionRow}>
+                          <View style={styles.durationSelector}>
+                            <Text style={styles.durationLabel}>Duration:</Text>
+                            {[1, 2, 3, 6, 12].map((m) => (
+                              <TouchableOpacity
+                                key={m}
+                                style={[
+                                  styles.durationChip,
+                                  curMonths === m && styles.durationChipActive,
+                                ]}
+                                onPress={() => setSelectedDurations((prev) => ({ ...prev, [user.id]: m }))}
+                                activeOpacity={0.7}
+                              >
+                                <Text
+                                  style={[
+                                    styles.durationChipText,
+                                    curMonths === m && styles.durationChipTextActive,
+                                  ]}
+                                >
+                                  {m} Mo
+                                </Text>
+                              </TouchableOpacity>
+                            ))}
+                          </View>
+
+                          <View style={styles.subButtons}>
+                            <TouchableOpacity
+                              style={styles.btnGrant}
+                              onPress={() => handleGrantSubscription(user.id)}
+                              activeOpacity={0.8}
+                            >
+                              <Check size={12} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 4 }} />
+                              <Text style={styles.btnGrantText}>✓ Grant / Extend</Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                              style={styles.btnLock}
+                              onPress={() => handleRevokeAccess(user.id)}
+                              activeOpacity={0.8}
+                            >
+                              <Lock size={12} color="#DC2626" style={{ marginRight: 4 }} />
+                              <Text style={styles.btnLockText}>🔒 Lock / Revoke</Text>
+                            </TouchableOpacity>
                           </View>
                         </View>
-                      </View>
+                      )}
 
-                      <View style={styles.userRightCol}>
-                        <View style={styles.quizCountBadge}>
-                          <Text style={styles.quizCountNumber}>
-                            {user.quizCount || 0}
+                      {/* Expandable Quiz Attempts History */}
+                      {isExpanded && (
+                        <View style={styles.expandedSection}>
+                          <Text style={styles.historyHeading}>
+                            Recent Quiz Scores &amp; Activity:
                           </Text>
-                          <Text style={styles.quizCountLabel}>
-                            {user.quizCount === 1 ? 'Quiz' : 'Quizzes'}
-                          </Text>
-                        </View>
+                          {user.quizzes.length === 0 ? (
+                            <Text style={styles.noQuizzesText}>
+                              No quizzes completed yet.
+                            </Text>
+                          ) : (
+                            <View style={styles.historyList}>
+                              {user.quizzes.map((q) => (
+                                <View key={q.id} style={styles.historyRow}>
+                                  <View style={styles.historyLeft}>
+                                    <CheckCircle2
+                                      size={14}
+                                      color={THEME.colors.ok}
+                                    />
+                                    <Text style={styles.historyDate}>
+                                      {formatDate(q.timestamp)} {formatTime(q.timestamp)}
+                                    </Text>
+                                    <View style={styles.modeTag}>
+                                      <Text style={styles.modeTagText}>
+                                        {q.mode.toUpperCase()}
+                                      </Text>
+                                    </View>
+                                  </View>
 
-                        {isExpanded ? (
-                          <ChevronDown size={18} color={THEME.colors.muted} />
-                        ) : (
-                          <ChevronRight size={18} color={THEME.colors.muted} />
-                        )}
-                      </View>
-                    </TouchableOpacity>
-
-                    {/* Expandable Quiz Attempts History */}
-                    {isExpanded && (
-                      <View style={styles.expandedSection}>
-                        <Text style={styles.historyHeading}>
-                          Recent Quiz Scores &amp; Activity:
-                        </Text>
-                        {user.quizzes.length === 0 ? (
-                          <Text style={styles.noQuizzesText}>
-                            No quizzes completed yet.
-                          </Text>
-                        ) : (
-                          <View style={styles.historyList}>
-                            {user.quizzes.map((q) => (
-                              <View key={q.id} style={styles.historyRow}>
-                                <View style={styles.historyLeft}>
-                                  <CheckCircle2
-                                    size={14}
-                                    color={THEME.colors.ok}
-                                  />
-                                  <Text style={styles.historyDate}>
-                                    {formatDate(q.timestamp)} {formatTime(q.timestamp)}
-                                  </Text>
-                                  <View style={styles.modeTag}>
-                                    <Text style={styles.modeTagText}>
-                                      {q.mode.toUpperCase()}
+                                  <View style={styles.historyScoreBox}>
+                                    <Text style={styles.historyScoreText}>
+                                      Score: {q.score} / {q.maxScore} ({q.scorePercent}%)
+                                    </Text>
+                                    <Text style={styles.historyDetailText}>
+                                      +{q.correct} / -{q.incorrect} / {q.unattempted} blank
                                     </Text>
                                   </View>
                                 </View>
-
-                                <View style={styles.historyScoreBox}>
-                                  <Text style={styles.historyScoreText}>
-                                    Score: {q.score} / {q.maxScore} ({q.scorePercent}%)
-                                  </Text>
-                                  <Text style={styles.historyDetailText}>
-                                    +{q.correct} / -{q.incorrect} / {q.unattempted} blank
-                                  </Text>
-                                </View>
-                              </View>
-                            ))}
-                          </View>
-                        )}
-                      </View>
-                    )}
+                              ))}
+                            </View>
+                          )}
+                        </View>
+                      )}
+                    </View>
                   </View>
                 );
               })}
@@ -436,6 +679,14 @@ export const AdminDashboard: React.FC = () => {
           checkAIKey();
         }}
         onKeySaved={checkAIKey}
+      />
+
+      <ManageEditorsModal
+        isOpen={isManageEditorsOpen}
+        onClose={() => {
+          setIsManageEditorsOpen(false);
+          loadData();
+        }}
       />
     </View>
   );
@@ -838,5 +1089,262 @@ const styles = StyleSheet.create({
   historyDetailText: {
     fontSize: 10,
     color: THEME.colors.muted,
+  },
+  manageEditorsBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    borderRadius: THEME.radius.md,
+  },
+  manageEditorsBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#047857',
+  },
+  toastContainer: {
+    backgroundColor: '#065F46',
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  toastText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  pendingTabBadge: {
+    backgroundColor: '#FEE2E2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 10,
+    marginLeft: 4,
+  },
+  pendingTabBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  userFilterRow: {
+    flexDirection: 'row',
+    gap: 10,
+    marginTop: 10,
+  },
+  userFilterPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 20,
+    backgroundColor: THEME.colors.surface,
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+  },
+  userFilterPillActive: {
+    backgroundColor: THEME.colors.brand,
+    borderColor: THEME.colors.brand,
+  },
+  userFilterPillPendingActive: {
+    backgroundColor: '#FEF2F2',
+    borderColor: '#F87171',
+  },
+  userFilterPillPendingAlert: {
+    borderColor: '#FCA5A5',
+  },
+  userFilterPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: THEME.colors.ink,
+  },
+  userFilterPillTextActive: {
+    color: '#FFFFFF',
+  },
+  userCardContent: {
+    width: '100%',
+  },
+  editorTag: {
+    backgroundColor: '#EDE9FE',
+    borderWidth: 1,
+    borderColor: '#DDD6FE',
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  editorTagText: {
+    fontSize: 9,
+    fontWeight: '800',
+    color: '#6D28D9',
+    letterSpacing: 0.5,
+  },
+  badgeSubActive: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  badgeSubActiveText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#15803D',
+  },
+  badgeSubRequested: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FFF7ED',
+    borderWidth: 1,
+    borderColor: '#FED7AA',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  badgeSubRequestedText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#C2410C',
+  },
+  badgeSubTrial: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  badgeSubTrialText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#B45309',
+  },
+  badgeSubLocked: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
+  },
+  badgeSubLockedText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+    color: '#DC2626',
+  },
+  noteCard: {
+    backgroundColor: '#FFFBEB',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    borderRadius: 8,
+    padding: 10,
+    marginHorizontal: 12,
+    marginBottom: 10,
+  },
+  noteCardLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  noteCardTime: {
+    fontSize: 10.5,
+    color: '#B45309',
+  },
+  noteCardContent: {
+    fontSize: 12.5,
+    color: '#78350F',
+    fontWeight: '500',
+  },
+  subActionRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#F8FAFC',
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    gap: 8,
+  },
+  durationSelector: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  durationLabel: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#475569',
+    marginRight: 2,
+  },
+  durationChip: {
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+    borderRadius: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+  },
+  durationChipActive: {
+    backgroundColor: THEME.colors.brand,
+    borderColor: THEME.colors.brand,
+  },
+  durationChipText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  durationChipTextActive: {
+    color: '#FFFFFF',
+  },
+  subButtons: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  btnGrant: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#15803D',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+  },
+  btnGrantText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
+  },
+  btnLock: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  btnLockText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#DC2626',
   },
 });

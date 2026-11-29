@@ -10,6 +10,7 @@ import {
 import { Play, ShoppingBag, ListTree, BookOpen, Layers, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { Header } from '../common/Header';
+import { TrialBanner } from '../student/TrialBanner';
 import { ChapterTree } from './ChapterTree';
 import { BasketSummary } from './BasketSummary';
 import { BookmarksPanel } from './BookmarksPanel';
@@ -60,6 +61,7 @@ export const BuilderScreen: React.FC = () => {
 
   return (
     <View style={styles.container}>
+      <TrialBanner />
       <Header
         title={practiceMode === 'chapter_verified' ? 'Chapter-Wise Practice' : 'Mixed Practice & Mock Tests'}
         subtitle={
