@@ -4,6 +4,16 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
+    <script>
+      // Clear any legacy service workers that might cache outdated bundles
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            registrations[i].unregister();
+          }
+        });
+      }
+    </script>
   
     <meta charset="utf-8" />
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
@@ -36,6 +46,6 @@
     </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
-  <script src="./_expo/static/js/web/index-ee13f59d3927de7bdeed1eb49b98f091.js?v=1796019785592" defer></script>
+  <script src="./_expo/static/js/web/index-a92e2502689bda62faaa090c218bec30.js?v=1796021401357" defer></script>
 </body>
 </html>
