@@ -308,6 +308,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: THEME.colors.bg,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   practiceModeContainer: {
     backgroundColor: THEME.colors.surface,
@@ -315,6 +318,8 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: THEME.colors.line,
+    width: '100%',
+    maxWidth: '100%',
   },
   practiceModeSegment: {
     flexDirection: 'row',

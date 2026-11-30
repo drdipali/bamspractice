@@ -55,11 +55,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.line,
     overflow: 'hidden',
+    width: '100%',
+    maxWidth: '100%',
   },
   segment: {
     flex: 1,
-    paddingVertical: 8,
-    paddingHorizontal: 10,
+    paddingVertical: 5,
+    paddingHorizontal: 4,
     alignItems: 'center',
     justifyContent: 'center',
     borderRightWidth: 1,
@@ -70,12 +72,13 @@ const styles = StyleSheet.create({
     borderRightColor: THEME.colors.brand,
   },
   segmentText: {
-    fontSize: 13,
-    fontWeight: '500',
+    fontSize: 12,
+    fontWeight: '600',
     color: THEME.colors.ink,
+    textAlign: 'center',
   },
   segmentTextSelected: {
     color: THEME.colors.brandInk,
-    fontWeight: '600',
+    fontWeight: '700',
   },
 });

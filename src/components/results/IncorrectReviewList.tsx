@@ -815,6 +815,8 @@ const styles = StyleSheet.create({
   // Question Card Item
   list: {
     gap: 16,
+    width: '100%',
+    maxWidth: '100%',
   },
   item: {
     padding: 14,
@@ -823,6 +825,9 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.line,
     gap: 10,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   itemHighlighted: {
     borderColor: '#F59E0B',
@@ -835,6 +840,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     flexWrap: 'wrap',
     gap: 8,
+    width: '100%',
+    maxWidth: '100%',
   },
   metaLeft: {
     flexDirection: 'row',
@@ -986,6 +993,8 @@ const styles = StyleSheet.create({
   optionsContainer: {
     gap: 8,
     marginVertical: 4,
+    width: '100%',
+    maxWidth: '100%',
   },
   optionRow: {
     flexDirection: 'row',
@@ -993,6 +1002,9 @@ const styles = StyleSheet.create({
     padding: 10,
     borderRadius: THEME.radius.md,
     gap: 10,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   optionRowNeutral: {
     backgroundColor: THEME.colors.surface,
@@ -1020,6 +1032,7 @@ const styles = StyleSheet.create({
     borderRadius: 13,
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
   },
   optLetterBoxNeutral: {
     backgroundColor: THEME.colors.soft,
@@ -1051,11 +1064,15 @@ const styles = StyleSheet.create({
   },
   optionBody: {
     flex: 1,
+    minWidth: 0,
+    maxWidth: '100%',
     gap: 2,
   },
   optionMainText: {
     fontSize: 13,
     lineHeight: 18,
+    width: '100%',
+    maxWidth: '100%',
   },
   optTextNeutral: {
     color: THEME.colors.ink,
@@ -1076,9 +1093,12 @@ const styles = StyleSheet.create({
   optionSubText: {
     fontSize: 12,
     color: THEME.colors.muted,
+    width: '100%',
+    maxWidth: '100%',
   },
   optionTagBox: {
     marginLeft: 'auto',
+    flexShrink: 0,
   },
   badgePickedCorrect: {
     flexDirection: 'row',
@@ -1132,12 +1152,17 @@ const styles = StyleSheet.create({
     gap: 4,
     borderLeftWidth: 3,
     borderLeftColor: THEME.colors.brand,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   refHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
     marginBottom: 2,
+    width: '100%',
+    maxWidth: '100%',
   },
   refHeading: {
     fontSize: 12,
@@ -1152,11 +1177,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: THEME.colors.muted,
     lineHeight: 17,
+    width: '100%',
+    maxWidth: '100%',
   },
   explanationText: {
     fontSize: 12,
     color: THEME.colors.ink,
     lineHeight: 18,
     marginTop: 2,
+    width: '100%',
+    maxWidth: '100%',
   },
 });

@@ -49,6 +49,7 @@ export const QuizScreen: React.FC = () => {
 
   const { width } = useWindowDimensions();
   const isTablet = width >= 860;
+  const isMobile = width < 640;
   const [showMobilePalette, setShowMobilePalette] = useState(false);
   const [showWarningModal, setShowWarningModal] = useState(false);
 
@@ -81,11 +82,13 @@ export const QuizScreen: React.FC = () => {
 
   const finishButton = (
     <TouchableOpacity
-      style={styles.finishBtn}
+      style={[styles.finishBtn, isMobile && styles.finishBtnMobile]}
       onPress={handleFinishPress}
       activeOpacity={0.7}
     >
-      <Text style={styles.finishBtnText}>Finish &amp; see results</Text>
+      <Text style={[styles.finishBtnText, isMobile && styles.finishBtnTextMobile]}>
+        Finish &amp; see results
+      </Text>
     </TouchableOpacity>
   );
 
@@ -448,6 +451,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: THEME.colors.bg,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   finishBtn: {
     backgroundColor: THEME.colors.soft,
@@ -457,31 +463,48 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: THEME.radius.md,
   },
+  finishBtnMobile: {
+    paddingVertical: 5,
+    paddingHorizontal: 8,
+  },
   finishBtnText: {
     color: THEME.colors.brand,
     fontSize: 13,
     fontWeight: '700',
   },
+  finishBtnTextMobile: {
+    fontSize: 12,
+  },
   scrollArea: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
   },
   scrollContent: {
-    padding: 16,
+    padding: 12,
+    width: '100%',
+    maxWidth: '100%',
   },
   scrollContentTablet: {
+    padding: 16,
     maxWidth: 1200,
     alignSelf: 'center',
     width: '100%',
   },
   mainLayout: {
-    gap: 16,
+    gap: 14,
+    width: '100%',
+    maxWidth: '100%',
   },
   mainLayoutTablet: {
     flexDirection: 'row',
     alignItems: 'flex-start',
+    gap: 16,
   },
   questionCol: {
     flex: 1,
+    width: '100%',
+    maxWidth: '100%',
   },
   questionColTablet: {
     flex: 1.4,
@@ -495,7 +518,10 @@ const styles = StyleSheet.create({
     borderRadius: THEME.radius.lg,
     borderWidth: 1,
     borderColor: THEME.colors.line,
-    padding: 16,
+    padding: 14,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   metaRow: {
     flexDirection: 'row',
@@ -504,6 +530,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 8,
+    width: '100%',
+    maxWidth: '100%',
   },
   qIndexText: {
     fontSize: 13,
@@ -514,6 +542,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: THEME.colors.muted,
     flex: 1,
+    minWidth: 0,
     paddingHorizontal: 6,
   },
   metaRight: {
@@ -538,6 +567,7 @@ const styles = StyleSheet.create({
     borderRadius: 3,
     overflow: 'hidden',
     marginBottom: 14,
+    width: '100%',
   },
   progressBarFill: {
     height: '100%',
@@ -549,6 +579,9 @@ const styles = StyleSheet.create({
     borderRadius: THEME.radius.md,
     borderLeftWidth: 4,
     gap: 4,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   explanationCorrect: {
     backgroundColor: THEME.colors.okSoft,
@@ -566,10 +599,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    width: '100%',
+    maxWidth: '100%',
   },
   explanationTitle: {
     fontSize: 14,
     fontWeight: '700',
+    flex: 1,
   },
   textOk: {
     color: THEME.colors.ok,
@@ -585,6 +621,8 @@ const styles = StyleSheet.create({
     color: THEME.colors.inkLight,
     lineHeight: 18,
     marginTop: 2,
+    width: '100%',
+    maxWidth: '100%',
   },
   controlsRow: {
     marginTop: 16,
@@ -592,6 +630,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: THEME.colors.line,
     paddingTop: 14,
+    width: '100%',
+    maxWidth: '100%',
   },
   submitSection: {
     gap: 8,
@@ -643,14 +683,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 8,
+    gap: 6,
+    flexWrap: 'wrap',
+    width: '100%',
+    maxWidth: '100%',
   },
   navBtn: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
-    paddingVertical: 9,
-    paddingHorizontal: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
     borderRadius: THEME.radius.md,
     borderWidth: 1,
     borderColor: THEME.colors.brand,

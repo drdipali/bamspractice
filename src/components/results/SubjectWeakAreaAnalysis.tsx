@@ -209,12 +209,16 @@ const styles = StyleSheet.create({
   container: {
     marginVertical: 12,
     gap: 14,
+    width: '100%',
+    maxWidth: '100%',
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
     marginTop: 4,
+    width: '100%',
+    maxWidth: '100%',
   },
   sectionTitle: {
     fontFamily: THEME.fonts.serif,
@@ -228,6 +232,9 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     gap: 12,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   cardDanger: {
     borderColor: '#FCA5A5',
@@ -378,6 +385,9 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#E2E8F0',
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   subjectInfoCol: {
     flex: 1.5,

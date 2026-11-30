@@ -62,6 +62,9 @@ const styles = StyleSheet.create({
     borderColor: THEME.colors.line,
     padding: 16,
     marginVertical: 12,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   title: {
     fontFamily: THEME.fonts.serif,
@@ -72,6 +75,8 @@ const styles = StyleSheet.create({
   },
   list: {
     gap: 10,
+    width: '100%',
+    maxWidth: '100%',
   },
   row: {
     flexDirection: 'row',
@@ -80,6 +85,9 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderBottomWidth: 1,
     borderBottomColor: THEME.colors.line,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   chapterInfo: {
     flex: 1.5,

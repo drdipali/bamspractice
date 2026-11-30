@@ -127,12 +127,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.line,
     padding: 16,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     marginBottom: 12,
+    width: '100%',
+    maxWidth: '100%',
   },
   title: {
     fontFamily: THEME.fonts.serif,
@@ -150,6 +155,8 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     marginBottom: 14,
+    width: '100%',
+    maxWidth: '100%',
   },
   tile: {
     width: 38,

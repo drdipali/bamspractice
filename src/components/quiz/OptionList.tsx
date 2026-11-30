@@ -109,6 +109,8 @@ const styles = StyleSheet.create({
   container: {
     gap: 8,
     marginVertical: 8,
+    width: '100%',
+    maxWidth: '100%',
   },
   optCard: {
     flexDirection: 'row',
@@ -117,6 +119,9 @@ const styles = StyleSheet.create({
     borderRadius: THEME.radius.md,
     borderWidth: 1.5,
     backgroundColor: THEME.colors.surface,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   optDefault: {
     borderColor: THEME.colors.line,
@@ -143,6 +148,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     marginRight: 10,
+    flexShrink: 0,
   },
   badgeSelected: {
     backgroundColor: THEME.colors.brand,
@@ -166,12 +172,16 @@ const styles = StyleSheet.create({
   },
   textContainer: {
     flex: 1,
+    minWidth: 0,
+    maxWidth: '100%',
   },
   optionText: {
     fontSize: 14,
     color: THEME.colors.ink,
     lineHeight: 20,
     fontWeight: '500',
+    width: '100%',
+    maxWidth: '100%',
   },
   textCorrect: {
     color: THEME.colors.ok,
@@ -184,8 +194,11 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: THEME.colors.muted,
     marginTop: 2,
+    width: '100%',
+    maxWidth: '100%',
   },
   feedbackIcon: {
     marginLeft: 8,
+    flexShrink: 0,
   },
 });

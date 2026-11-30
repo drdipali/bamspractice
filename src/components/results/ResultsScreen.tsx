@@ -168,6 +168,9 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: THEME.colors.bg,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   toast: {
     flexDirection: 'row',

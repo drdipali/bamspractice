@@ -94,6 +94,8 @@ export const Scorecard: React.FC<ScorecardProps> = ({ results }) => {
 const styles = StyleSheet.create({
   container: {
     marginVertical: 12,
+    width: '100%',
+    maxWidth: '100%',
   },
   scoreBanner: {
     backgroundColor: THEME.colors.brand,

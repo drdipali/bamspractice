@@ -273,6 +273,9 @@ const styles = StyleSheet.create({
   container: {
     marginVertical: 10,
     gap: 10,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   typeBadge: {
     flexDirection: 'row',
@@ -295,12 +298,16 @@ const styles = StyleSheet.create({
     fontWeight: '600',
     lineHeight: 24,
     color: THEME.colors.ink,
+    width: '100%',
+    maxWidth: '100%',
   },
   subPromptText: {
     fontSize: 13,
     color: THEME.colors.muted,
     fontStyle: 'italic',
     marginTop: 4,
+    width: '100%',
+    maxWidth: '100%',
   },
   assertionCard: {
     backgroundColor: '#FFFDF5',
@@ -310,6 +317,9 @@ const styles = StyleSheet.create({
     borderLeftColor: '#CA8A04',
     borderRadius: 8,
     padding: 12,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   reasonCard: {
     backgroundColor: '#FAFAF9',
@@ -319,6 +329,9 @@ const styles = StyleSheet.create({
     borderLeftColor: '#78716C',
     borderRadius: 8,
     padding: 12,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   statementBadgeA: {
     backgroundColor: '#FEF08A',
@@ -351,6 +364,8 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: THEME.colors.ink,
     fontWeight: '500',
+    width: '100%',
+    maxWidth: '100%',
   },
   statementContentHi: {
     color: '#334155',
@@ -358,6 +373,8 @@ const styles = StyleSheet.create({
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
     paddingTop: 4,
+    width: '100%',
+    maxWidth: '100%',
   },
   matchTable: {
     backgroundColor: '#F8FAFC',
@@ -365,6 +382,8 @@ const styles = StyleSheet.create({
     borderColor: '#CBD5E1',
     borderRadius: 8,
     overflow: 'hidden',
+    width: '100%',
+    maxWidth: '100%',
   },
   matchTableHeader: {
     flexDirection: 'row',
@@ -372,6 +391,8 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     paddingHorizontal: 12,
     alignItems: 'center',
+    width: '100%',
+    maxWidth: '100%',
   },
   matchTableColHeader: {
     flex: 1,
@@ -386,15 +407,19 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     borderTopWidth: 1,
     borderTopColor: '#E2E8F0',
+    width: '100%',
+    maxWidth: '100%',
   },
   matchTableRowAlt: {
     backgroundColor: '#FFFFFF',
   },
   matchColLeft: {
     flex: 1,
+    minWidth: 0,
   },
   matchColRight: {
     flex: 1,
+    minWidth: 0,
   },
   matchArrowBox: {
     width: 24,
@@ -405,6 +430,8 @@ const styles = StyleSheet.create({
     fontSize: 14,
     color: THEME.colors.ink,
     fontWeight: '500',
+    width: '100%',
+    maxWidth: '100%',
   },
   enStemText: {
     fontFamily: THEME.fonts.serif,
@@ -412,24 +439,34 @@ const styles = StyleSheet.create({
     lineHeight: 26,
     color: THEME.colors.ink,
     fontWeight: '600',
+    width: '100%',
+    maxWidth: '100%',
   },
   hiStemText: {
     fontSize: 17,
     lineHeight: 26,
     color: THEME.colors.ink,
     fontWeight: '500',
+    width: '100%',
+    maxWidth: '100%',
   },
   bilingualContainer: {
     gap: 8,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   divider: {
     height: 1,
     backgroundColor: THEME.colors.line,
     marginVertical: 4,
+    width: '100%',
   },
   hiSubStemText: {
     fontSize: 15,
     lineHeight: 22,
     color: THEME.colors.muted,
+    width: '100%',
+    maxWidth: '100%',
   },
 });
