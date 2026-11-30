@@ -509,8 +509,17 @@ export const BasketSummary: React.FC = () => {
       {/* Visible Error Banner if Generation Fails */}
       {generateError ? (
         <View style={styles.errorBox}>
-          <AlertCircle size={16} color="#DC2626" />
-          <Text style={styles.errorBoxText}>{generateError}</Text>
+          <AlertCircle size={16} color="#DC2626" style={{ marginTop: 2 }} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <Text style={styles.errorBoxText}>{generateError}</Text>
+            <TouchableOpacity
+              style={styles.retryBtn}
+              onPress={handleGenerateTest}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.retryBtnText}>↻ Retry / Generate Test Now</Text>
+            </TouchableOpacity>
+          </View>
           <TouchableOpacity
             onPress={() => setGenerateError(null)}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
@@ -969,6 +978,19 @@ const styles = StyleSheet.create({
     color: '#B91C1C',
     fontWeight: '500',
     flex: 1,
+  },
+  retryBtn: {
+    backgroundColor: '#DC2626',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+    alignSelf: 'flex-start',
+    marginTop: 4,
+  },
+  retryBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
   },
   statusBox: {
     flexDirection: 'row',

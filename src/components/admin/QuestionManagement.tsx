@@ -588,6 +588,14 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
       if (!parsed.chapter || parsed.chapter.toLowerCase().includes('general')) {
         parsed.chapter = 'Chapter 1';
       }
+    } else {
+      const curSchema = CLASSICAL_SAMHITA_SCHEMA[parsed.samhita];
+      if (curSchema && curSchema.sthanas.length > 0) {
+        const match = curSchema.sthanas.find(
+          (s) => s.name.toLowerCase() === parsed.sthana.toLowerCase()
+        );
+        parsed.sthana = match ? match.name : curSchema.sthanas[0].name;
+      }
     }
     setEditDropdownSamhita(parsed.samhita);
     setEditDropdownSthana(parsed.sthana);

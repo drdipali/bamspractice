@@ -583,6 +583,7 @@ class BackendService {
   private isInitialized = false;
   private lastCloudSyncError: string | null = null;
   private isSyncingFromCloud: boolean = false;
+  private bundledQuestionsPromise: Promise<Question[]> | null = null;
 
   getLastCloudSyncError(): string | null {
     return this.lastCloudSyncError;
@@ -594,56 +595,103 @@ class BackendService {
    */
   async loadBundledQuestions(): Promise<Question[]> {
     if (this.questions.length > 0) return this.questions;
+    if (this.bundledQuestionsPromise) return this.bundledQuestionsPromise;
 
-    // 1. Check IndexedDB cache
-    try {
-      const cached = await getStoredQuestions();
-      if (cached && cached.length > 0) {
-        this.questions = cached;
-        console.log(`[Backend] Loaded ${cached.length} questions from IndexedDB cache.`);
-        return this.questions;
-      }
-    } catch (e) {
-      console.warn('[Backend] IndexedDB cache read notice:', e);
-    }
-
-    // 2. Fetch static bundled questions.json from static host (GitHub Pages / Local)
-    try {
-      let candidateUrls: string[] = ['./questions.json', 'questions.json', './data/questions.json'];
-      if (typeof window !== 'undefined' && window.location) {
-        const origin = window.location.origin || '';
-        const pathname = (window.location.pathname || '').replace(/\/[^/]*$/, '');
-        candidateUrls = [
-          `${origin}${pathname}/questions.json`,
-          `${origin}${pathname}/data/questions.json`,
-          './questions.json',
-          'questions.json',
-          '/bamspractice/questions.json',
-          '/questions.json',
-        ];
-      }
-
-      for (const url of candidateUrls) {
-        try {
-          const res = await fetch(url);
-          if (res.ok) {
-            const data = await res.json();
-            if (Array.isArray(data) && data.length > 0) {
-              this.questions = data;
-              await setStoredQuestions(data).catch(() => {});
-              console.log(`[Backend] Loaded ${data.length} bundled questions from ${url}!`);
-              return this.questions;
-            }
-          }
-        } catch {
-          // Continue to next candidate URL
+    this.bundledQuestionsPromise = (async () => {
+      // 1. Check IndexedDB cache
+      try {
+        const cached = await getStoredQuestions();
+        if (cached && cached.length > 0) {
+          this.questions = cached;
+          console.log(`[Backend] Loaded ${cached.length} questions from IndexedDB cache.`);
+          return this.questions;
         }
+      } catch (e) {
+        console.warn('[Backend] IndexedDB cache read notice:', e);
       }
-    } catch (fetchErr) {
-      console.warn('[Backend] Bundled questions fetch notice:', fetchErr);
-    }
 
-    return this.questions;
+      // 2. Fetch static bundled questions.json from static host (GitHub Pages / Local)
+      try {
+        let candidateUrls: string[] = ['./questions.json', 'questions.json', './data/questions.json'];
+        if (typeof window !== 'undefined' && window.location) {
+          const origin = window.location.origin || '';
+          const pathname = (window.location.pathname || '').replace(/\/[^/]*$/, '');
+          candidateUrls = [
+            `${origin}${pathname}/questions.json`,
+            `${origin}${pathname}/data/questions.json`,
+            './questions.json',
+            'questions.json',
+            './data/questions.json',
+            '/bamspractice/questions.json',
+            '/questions.json',
+            'https://drdipali.github.io/bamspractice/questions.json',
+          ];
+        }
+
+        const bust = Date.now();
+        for (const url of candidateUrls) {
+          try {
+            const sep = url.includes('?') ? '&' : '?';
+            const fetchUrl = `${url}${sep}v=${bust}`;
+            const res = await fetch(fetchUrl, { cache: 'no-cache' });
+            if (res.ok) {
+              const data = await res.json();
+              if (Array.isArray(data) && data.length > 0) {
+                this.questions = data;
+                await setStoredQuestions(data).catch(() => {});
+                console.log(`[Backend] Loaded ${data.length} bundled questions from ${url}!`);
+                return this.questions;
+              }
+            }
+          } catch {
+            // Continue to next candidate URL
+          }
+        }
+      } catch (fetchErr) {
+        console.warn('[Backend] Bundled questions fetch notice:', fetchErr);
+      }
+
+      // 3. Fallback: Try fetching charak_questions.csv if questions.json was unavailable
+      try {
+        const csvUrls = [
+          './charak_questions.csv',
+          'charak_questions.csv',
+          '/bamspractice/charak_questions.csv',
+          'https://drdipali.github.io/bamspractice/charak_questions.csv',
+        ];
+        for (const csvUrl of csvUrls) {
+          try {
+            const res = await fetch(csvUrl, { cache: 'no-cache' });
+            if (res.ok) {
+              const text = await res.text();
+              if (text && text.length > 500 && !text.includes('<!DOCTYPE')) {
+                const parsed = parseSpreadsheetBuffer(text, { fileName: 'Bundled CSV' });
+                if (parsed.validQuestions.length > 0) {
+                  const verifiedQs: Question[] = parsed.validQuestions.map((q, idx) => ({
+                    ...q,
+                    id: (q as any).id || `q_csv_${idx + 1}`,
+                    is_chapter_verified: true,
+                    isChapterVerified: true,
+                  }));
+                  this.questions = verifiedQs;
+                  await setStoredQuestions(verifiedQs).catch(() => {});
+                  console.log(`[Backend] Parsed ${verifiedQs.length} questions from ${csvUrl}!`);
+                  return this.questions;
+                }
+              }
+            }
+          } catch {}
+        }
+      } catch (csvErr) {
+        console.warn('[Backend] CSV questions fallback notice:', csvErr);
+      }
+
+      return this.questions;
+    })().finally(() => {
+      this.bundledQuestionsPromise = null;
+    });
+
+    return this.bundledQuestionsPromise;
   }
 
   async syncFromCloud(force = false): Promise<{ count: number; error?: string }> {
