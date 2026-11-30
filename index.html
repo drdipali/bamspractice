@@ -4,6 +4,31 @@
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
+    <link rel="stylesheet" href="./index.css" />
+    <style id="global-overflow-lock">
+      html, body, #root {
+        overflow-x: hidden !important;
+        max-width: 100vw !important;
+        width: 100% !important;
+        box-sizing: border-box !important;
+        margin: 0 !important;
+        padding: 0 !important;
+        -webkit-text-size-adjust: 100%;
+      }
+      *, *:before, *:after {
+        box-sizing: border-box !important;
+      }
+      body {
+        position: relative;
+        overflow-x: hidden !important;
+        -webkit-overflow-scrolling: touch;
+      }
+      #root > div {
+        max-width: 100vw !important;
+        overflow-x: hidden !important;
+        width: 100% !important;
+      }
+    </style>
     <script>
       // Clear any legacy service workers that might cache outdated bundles
       if ('serviceWorker' in navigator) {
@@ -17,7 +42,7 @@
   
     <meta charset="utf-8" />
     <meta httpEquiv="X-UA-Compatible" content="IE=edge" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <title>BAMS Practice Builder</title>
     <!-- The `react-native-web` recommended style reset: https://necolas.github.io/react-native-web/docs/setup/#root-element -->
     <style id="expo-reset">
@@ -46,6 +71,6 @@
     </noscript>
     <!-- The root element for your Expo app. -->
     <div id="root"></div>
-  <script src="./_expo/static/js/web/index-4d07356143fa94b07f0a30f3bbffab9d.js?v=1796022650912" defer></script>
+  <script src="./_expo/static/js/web/index-a35126cd01a11e75351a7508d9d0516b.js?v=1796024239214" defer></script>
 </body>
 </html>
