@@ -588,6 +588,64 @@ class BackendService {
     return this.lastCloudSyncError;
   }
 
+  /**
+   * Loads verified questions from IndexedDB cache or static bundled questions.json.
+   * Completely bypasses localStorage quota limits and ensures offline/cloud-fallback availability.
+   */
+  async loadBundledQuestions(): Promise<Question[]> {
+    if (this.questions.length > 0) return this.questions;
+
+    // 1. Check IndexedDB cache
+    try {
+      const cached = await getStoredQuestions();
+      if (cached && cached.length > 0) {
+        this.questions = cached;
+        console.log(`[Backend] Loaded ${cached.length} questions from IndexedDB cache.`);
+        return this.questions;
+      }
+    } catch (e) {
+      console.warn('[Backend] IndexedDB cache read notice:', e);
+    }
+
+    // 2. Fetch static bundled questions.json from static host (GitHub Pages / Local)
+    try {
+      let candidateUrls: string[] = ['./questions.json', 'questions.json', './data/questions.json'];
+      if (typeof window !== 'undefined' && window.location) {
+        const origin = window.location.origin || '';
+        const pathname = (window.location.pathname || '').replace(/\/[^/]*$/, '');
+        candidateUrls = [
+          `${origin}${pathname}/questions.json`,
+          `${origin}${pathname}/data/questions.json`,
+          './questions.json',
+          'questions.json',
+          '/bamspractice/questions.json',
+          '/questions.json',
+        ];
+      }
+
+      for (const url of candidateUrls) {
+        try {
+          const res = await fetch(url);
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data) && data.length > 0) {
+              this.questions = data;
+              await setStoredQuestions(data).catch(() => {});
+              console.log(`[Backend] Loaded ${data.length} bundled questions from ${url}!`);
+              return this.questions;
+            }
+          }
+        } catch {
+          // Continue to next candidate URL
+        }
+      }
+    } catch (fetchErr) {
+      console.warn('[Backend] Bundled questions fetch notice:', fetchErr);
+    }
+
+    return this.questions;
+  }
+
   async syncFromCloud(force = false): Promise<{ count: number; error?: string }> {
     if (this.isSyncingFromCloud) {
       return { count: this.questions.length };
@@ -843,6 +901,9 @@ class BackendService {
         });
 
       this.questions = [...activeCustom, ...baseQuestions].filter((q) => !isSeedId(q.id));
+      if (this.questions.length === 0) {
+        this.loadBundledQuestions().catch(() => {});
+      }
 
       // Pre-warm lightweight chapter counts summary without downloading full 30,000+ question bank
       await this.getChapterCountsSummary().catch(() => {});
@@ -1694,7 +1755,7 @@ class BackendService {
     // 4. Lazy fallback sync if question bank is unpopulated
     if (this.questions.length === 0) {
       try {
-        await this.syncFromCloud(false);
+        await this.loadBundledQuestions();
         const newlyMatched = this.questions.filter((q) => {
           const tag = (q.chapterName || (q as any).chapter_mapping || String(q.ch || '')).trim();
           const resolvedTag = resolveExactChapterMapping(tag);
@@ -1828,35 +1889,86 @@ class BackendService {
       }
     }
 
-    // 3. Fallback: check cached / in-memory questions
-    if (result.length === 0 && this.questions.length > 0) {
-      const tagSet = new Set(exactTags.map((t) => t.toLowerCase()));
-      this.questions.forEach((q) => {
-        const tag = (q.chapterName || (q as any).chapter_mapping || q.ch?.toString() || '').trim();
-        const resolvedTag = resolveExactChapterMapping(tag).toLowerCase();
-        if (tagSet.has(resolvedTag) || tagSet.has(tag.toLowerCase())) {
-          if (!seen.has(q.id) && checkCandidate(q)) {
-            seen.add(q.id);
-            result.push(q);
-          }
-        }
-      });
-    }
+    // Helper to normalize strings for robust fuzzy/whitespace/punctuation matching
+    const norm = (s: string) =>
+      s
+        .toLowerCase()
+        .replace(/chapter\s*/g, '')
+        .replace(/[\s>·›\/\-_,.]+/g, ' ')
+        .trim();
 
-    // 4. Lazy fallback sync if question bank is completely unpopulated
-    if (result.length === 0 && this.questions.length === 0) {
-      await this.syncFromCloud(false).catch(() => {});
-      const tagSet = new Set(exactTags.map((t) => t.toLowerCase()));
-      this.questions.forEach((q) => {
-        const tag = (q.chapterName || (q as any).chapter_mapping || q.ch?.toString() || '').trim();
-        const resolvedTag = resolveExactChapterMapping(tag).toLowerCase();
-        if (tagSet.has(resolvedTag) || tagSet.has(tag.toLowerCase())) {
-          if (!seen.has(q.id) && checkCandidate(q)) {
-            seen.add(q.id);
-            result.push(q);
+    // 3. Fallback: match from in-memory / IndexedDB question bank
+    if (result.length === 0) {
+      if (this.questions.length === 0) {
+        await this.loadBundledQuestions();
+      }
+      if (this.questions.length === 0) {
+        await this.syncFromCloud(false).catch(() => {});
+      }
+
+      if (this.questions.length > 0) {
+        const tagSet = new Set(exactTags.map((t) => t.toLowerCase().trim()));
+        const normTagSet = new Set(exactTags.map(norm));
+        const idSet = new Set(chapterIdsOrNames.map((id) => String(id).toLowerCase().trim()));
+        const normIdSet = new Set(chapterIdsOrNames.map((id) => norm(String(id))));
+
+        this.questions.forEach((q) => {
+          const rawTag = (q.chapterName || (q as any).chapter_mapping || '').trim();
+          const rawCh = String(q.ch || '').trim();
+          const resolvedTag = resolveExactChapterMapping(rawTag || rawCh).trim();
+
+          const tagLower = rawTag.toLowerCase();
+          const resLower = resolvedTag.toLowerCase();
+          const chLower = rawCh.toLowerCase();
+          const nTag = norm(rawTag);
+          const nRes = norm(resolvedTag);
+          const nCh = norm(rawCh);
+
+          const isMatch =
+            tagSet.has(resLower) ||
+            tagSet.has(tagLower) ||
+            idSet.has(chLower) ||
+            idSet.has(resLower) ||
+            normTagSet.has(nRes) ||
+            normTagSet.has(nTag) ||
+            normIdSet.has(nCh) ||
+            normIdSet.has(nRes);
+
+          if (isMatch) {
+            if (!seen.has(q.id) && checkCandidate(q)) {
+              seen.add(q.id);
+              result.push(q);
+            }
           }
+        });
+
+        // 4. Relaxed fallback match by Sthana keyword + chapter number
+        if (result.length === 0) {
+          exactTags.forEach((targetTag) => {
+            const matchCh = targetTag.match(/Chapter\s*(\d+)/i) || targetTag.match(/>\s*(\d+)\s*$/);
+            const targetNum = matchCh ? matchCh[1] : null;
+            const sthanaMatch = targetTag.match(
+              /(Sutrasthana|Nidanasthana|Vimanasthana|Sharirasthana|Indriyasthana|Chikitsasthana|Kalpasthana|Siddhisthana)/i
+            );
+            const targetSthana = sthanaMatch ? sthanaMatch[1].toLowerCase() : null;
+
+            if (targetNum && targetSthana) {
+              this.questions.forEach((q) => {
+                const qTag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '').toLowerCase();
+                if (
+                  qTag.includes(targetSthana) &&
+                  (qTag.includes(`chapter ${targetNum}`) || qTag.includes(` ${targetNum}`))
+                ) {
+                  if (!seen.has(q.id) && checkCandidate(q)) {
+                    seen.add(q.id);
+                    result.push(q);
+                  }
+                }
+              });
+            }
+          });
         }
-      });
+      }
     }
 
     return result;
@@ -2544,6 +2656,11 @@ class BackendService {
         } catch (e) {
           console.warn('[MockTest] Supabase fetch error:', e);
         }
+      }
+
+      if (allValid.length < 120) {
+        await this.loadBundledQuestions();
+        allValid = this.questions.filter((q) => isValidQuestion(q) && !isSeed(q));
       }
 
       if (allValid.length < 120) {

@@ -13,7 +13,23 @@ const nojekyllPath = path.join(distDir, '.nojekyll');
 fs.writeFileSync(nojekyllPath, '');
 console.log('Created .nojekyll in dist/');
 
-// 2. Fix index.html paths and inject cache-busting so browsers never serve stale bundles
+// 2. Ensure questions.json and charak_questions.csv are copied to dist/
+const publicQuestionsPath = path.join(__dirname, '..', 'public', 'questions.json');
+if (fs.existsSync(publicQuestionsPath)) {
+  fs.copyFileSync(publicQuestionsPath, path.join(distDir, 'questions.json'));
+  const distDataDir = path.join(distDir, 'data');
+  if (!fs.existsSync(distDataDir)) fs.mkdirSync(distDataDir, { recursive: true });
+  fs.copyFileSync(publicQuestionsPath, path.join(distDataDir, 'questions.json'));
+  console.log('Copied questions.json to dist/ and dist/data/');
+}
+
+const csvQuestionsPath = path.join(__dirname, 'charak_questions.csv');
+if (fs.existsSync(csvQuestionsPath)) {
+  fs.copyFileSync(csvQuestionsPath, path.join(distDir, 'charak_questions.csv'));
+  console.log('Copied charak_questions.csv to dist/');
+}
+
+// 3. Fix index.html paths and inject cache-busting and SW unregister
 const indexPath = path.join(distDir, 'index.html');
 if (fs.existsSync(indexPath)) {
   let html = fs.readFileSync(indexPath, 'utf8');
@@ -28,6 +44,16 @@ if (fs.existsSync(indexPath)) {
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
     <meta http-equiv="Pragma" content="no-cache" />
     <meta http-equiv="Expires" content="0" />
+    <script>
+      // Clear any legacy service workers that might cache outdated bundles
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.getRegistrations().then(function(registrations) {
+          for (var i = 0; i < registrations.length; i++) {
+            registrations[i].unregister();
+          }
+        });
+      }
+    </script>
   `;
   if (!html.includes('http-equiv="Cache-Control"')) {
     html = html.replace('<head>', `<head>${cacheBustMeta}`);
@@ -40,7 +66,7 @@ if (fs.existsSync(indexPath)) {
   fs.writeFileSync(indexPath, html);
   console.log(`Fixed asset paths and added cache-buster (?v=${buildTimestamp}) in dist/index.html`);
 
-  // 3. Create 404.html as a duplicate of index.html for SPA fallback
+  // 4. Create 404.html as a duplicate of index.html for SPA fallback
   const notFoundPath = path.join(distDir, '404.html');
   fs.writeFileSync(notFoundPath, html);
   console.log('Created dist/404.html for GitHub Pages SPA routing');

@@ -360,7 +360,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // Query database dynamically for questions matching selected chapters
       // In chapter_verified mode, strictly fetch verified + valid questions only
       const matchingQuestions = await backend.getQuestionsByChapters(
-        exactTags.length > 0 ? exactTags : selectedChapters,
+        exactTags.length > 0 ? Array.from(new Set([...exactTags, ...selectedChapters])) : selectedChapters,
         verifiedOnly
       );
 
