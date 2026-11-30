@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { UserRecord, QuizAttemptRecord, StaffAccount } from '../types/auth';
-import { Chapter, Question, MockBlueprintItem, SamhitaDef } from '../types';
+import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentProgressLog } from '../types';
 import { INITIAL_SEED_QUESTIONS } from './seedQuestions';
 import { ALL_CHAPTERS, RAW_TREE } from '../constants/syllabusData';
 import {
@@ -42,6 +42,7 @@ const CUSTOM_QUESTIONS_METADATA_KEY = 'bams_custom_questions_meta_v1';
 const CACHE_VERSION_KEY = 'bams_cache_v3';
 const MANUALLY_VERIFIED_KEY = 'bams_manually_verified_v1';
 const MOCK_BLUEPRINT_STORAGE_KEY = 'bams_mock_blueprint_v1';
+const STUDENT_PROGRESS_STORAGE_KEY = 'bams_student_progress_logs_v1';
 const FALLBACK_DEFAULT_SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1-3E3lVtbN-rAQ69FRb8xric5KsV48TPVbctyxahSu5s/edit?usp=sharing';
 
@@ -2571,6 +2572,132 @@ class BackendService {
 
     // Step 3: Shuffle the entire set of 120 questions so they appear randomized across subjects
     return selectedQuestions.sort(() => Math.random() - 0.5);
+  }
+
+  /**
+   * Automatically inserts one summary row into student_progress_logs in Supabase & local storage
+   */
+  async logStudentProgress(entry: StudentProgressLog): Promise<void> {
+    await this.initialize();
+    const logId = entry.id || `prog_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    const fullEntry: StudentProgressLog = {
+      ...entry,
+      id: logId,
+      created_at: entry.created_at || new Date().toISOString(),
+    };
+
+    // 1. Save to local AsyncStorage for offline persistence & instant UI reactivity
+    try {
+      const raw = await AsyncStorage.getItem(STUDENT_PROGRESS_STORAGE_KEY);
+      const existing: StudentProgressLog[] = raw ? JSON.parse(raw) : [];
+      existing.unshift(fullEntry);
+      // Keep last 300 logs locally
+      const trimmed = existing.slice(0, 300);
+      await AsyncStorage.setItem(STUDENT_PROGRESS_STORAGE_KEY, JSON.stringify(trimmed));
+    } catch (e) {
+      console.warn('[Backend] Error caching progress log locally:', e);
+    }
+
+    // 2. Insert into Supabase table student_progress_logs if remote configured
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const { error } = await client.from('student_progress_logs').insert([
+          {
+            student_phone: fullEntry.student_phone,
+            mode: fullEntry.mode,
+            samhita: fullEntry.samhita || null,
+            chapter_mapping: fullEntry.chapter_mapping || null,
+            total_questions: fullEntry.total_questions,
+            correct_count: fullEntry.correct_count,
+            wrong_count: fullEntry.wrong_count,
+            score: fullEntry.score,
+            accuracy_pct: fullEntry.accuracy_pct,
+            created_at: fullEntry.created_at,
+          },
+        ]);
+        if (error) {
+          console.warn('[Backend] Supabase progress log insert error:', error.message);
+        }
+      } catch (err) {
+        console.warn('[Backend] Remote Supabase progress log failed:', err);
+      }
+    }
+  }
+
+  /**
+   * Fetches only the logged-in student's own rows from student_progress_logs (tiny bandwidth, e.g. last 100 sessions)
+   */
+  async getStudentProgressLogs(
+    studentIdentifier: string,
+    limit = 100
+  ): Promise<StudentProgressLog[]> {
+    await this.initialize();
+
+    // 1. Fetch remote Supabase logs if configured
+    if (isRemoteSupabaseConfigured() && studentIdentifier) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const { data, error } = await client
+          .from('student_progress_logs')
+          .select('*')
+          .eq('student_phone', studentIdentifier)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (!error && data && data.length > 0) {
+          // Sync with local cache
+          try {
+            await AsyncStorage.setItem(STUDENT_PROGRESS_STORAGE_KEY, JSON.stringify(data));
+          } catch {}
+          return data as StudentProgressLog[];
+        }
+      } catch (err) {
+        console.warn('[Backend] Failed fetching student_progress_logs from Supabase:', err);
+      }
+    }
+
+    // 2. Fallback to local storage
+    try {
+      const raw = await AsyncStorage.getItem(STUDENT_PROGRESS_STORAGE_KEY);
+      if (raw) {
+        const parsed: StudentProgressLog[] = JSON.parse(raw);
+        if (studentIdentifier) {
+          const filtered = parsed.filter(
+            (p) =>
+              p.student_phone === studentIdentifier ||
+              p.student_phone.toLowerCase() === studentIdentifier.toLowerCase()
+          );
+          if (filtered.length > 0) return filtered.slice(0, limit);
+        }
+        return parsed.slice(0, limit);
+      }
+    } catch (e) {
+      console.warn('[Backend] Error reading local progress logs:', e);
+    }
+
+    // 3. Fallback: synthesize from user.quizzes if user has older attempts
+    if (this.currentUser && this.currentUser.quizzes && this.currentUser.quizzes.length > 0) {
+      const synthesized: StudentProgressLog[] = this.currentUser.quizzes.map((q, idx) => {
+        const isMock = q.mode === 'test' && q.maxScore >= 400;
+        return {
+          id: q.id || `syn_${idx}`,
+          student_phone: studentIdentifier || this.currentUser?.phone || this.currentUser?.email || 'guest',
+          mode: isMock ? 'mock' : (q.chapterCount <= 1 ? 'chapter' : 'custom'),
+          samhita: isMock ? 'AIAPGET Full Mock' : 'Classical Samhita',
+          chapter_mapping: isMock ? 'Full Syllabus Mock Test' : `${q.chapterCount} Chapters Practice`,
+          total_questions: q.correct + q.incorrect + q.unattempted,
+          correct_count: q.correct,
+          wrong_count: q.incorrect,
+          score: q.score,
+          accuracy_pct: q.scorePercent || (q.correct + q.incorrect > 0 ? Math.round((q.correct / (q.correct + q.incorrect)) * 100) : 0),
+          created_at: q.timestamp,
+        };
+      });
+      return synthesized.slice(0, limit);
+    }
+
+    return [];
   }
 }
 

@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { RotateCcw, ArrowLeft, Trophy, CheckCircle2, X } from 'lucide-react-native';
+import { RotateCcw, ArrowLeft, Trophy, CheckCircle2, X, TrendingUp } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 import { Header } from '../common/Header';
@@ -18,7 +18,7 @@ import { ClaimQuestionModal } from './ClaimQuestionModal';
 import { Question } from '../../types';
 
 export const ResultsScreen: React.FC = () => {
-  const { results, session, language, reattemptIncorrect, backToBuilder } =
+  const { results, session, language, reattemptIncorrect, backToBuilder, setPracticeMode } =
     useApp();
 
   const [activeClaimQuestion, setActiveClaimQuestion] = useState<Question | null>(null);
@@ -127,6 +127,17 @@ export const ResultsScreen: React.FC = () => {
               >
                 <ArrowLeft size={16} color={THEME.colors.brand} />
                 <Text style={styles.secondaryBtnText}>Back to builder</Text>
+              </TouchableOpacity>
+
+              <TouchableOpacity
+                style={styles.growthBtn}
+                onPress={() => {
+                  setPracticeMode('my_growth');
+                  backToBuilder();
+                }}
+              >
+                <TrendingUp size={16} color="#047857" />
+                <Text style={styles.growthBtnText}>View My Growth 📈</Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -267,6 +278,25 @@ const styles = StyleSheet.create({
   secondaryBtnText: {
     color: THEME.colors.brand,
     fontWeight: '600',
+    fontSize: 14,
+  },
+  growthBtn: {
+    flex: 1,
+    minWidth: 160,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: THEME.radius.md,
+  },
+  growthBtnText: {
+    color: '#047857',
+    fontWeight: '700',
     fontSize: 14,
   },
   btnDisabled: {

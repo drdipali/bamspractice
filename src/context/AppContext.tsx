@@ -549,27 +549,76 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSession((prev) => (prev ? { ...prev, t1: tEnd } : null));
     setView('result');
 
+    // Calculate quiz performance statistics
+    let correct = 0;
+    let incorrect = 0;
+    let unattempted = 0;
+    session.qs.forEach((q) => {
+      const chosen = session.ans[q.id];
+      if (chosen === undefined) {
+        unattempted++;
+      } else if (chosen === q.c) {
+        correct++;
+      } else {
+        incorrect++;
+      }
+    });
+
+    const score = correct * 4 - incorrect * 1;
+    const maxScore = session.qs.length * 4;
+    const scorePercent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
+    const attempted = correct + incorrect;
+    const accuracyPct = attempted > 0
+      ? Math.round((correct / attempted) * 100)
+      : (session.qs.length > 0 ? Math.round((correct / session.qs.length) * 100) : 0);
+
+    // Determine mode and chapter taxonomy details for progress analytics
+    const progressMode: 'chapter' | 'mock' | 'custom' = session.isMockTest
+      ? 'mock'
+      : (session.chs.length <= 1 ? 'chapter' : 'custom');
+
+    let samhita = 'Charaka Samhita';
+    if (session.isMockTest) {
+      samhita = 'AIAPGET Full Mock';
+    } else if (session.qs[0]?.chapterName) {
+      samhita = session.qs[0].chapterName.split('>')[0].trim() || 'Charaka Samhita';
+    } else if (session.chs.length > 0) {
+      const chObj = chapters.find((c) => c.id === session.chs[0]);
+      if (chObj?.sam) samhita = chObj.sam;
+    }
+
+    let chapterMapping = 'Chapter Practice';
+    if (session.isMockTest) {
+      chapterMapping = 'AIAPGET Full Syllabus Mock (120 Qs)';
+    } else if (session.qs[0]?.chapterName) {
+      chapterMapping = session.qs[0].chapterName;
+    } else if (session.chs.length === 1) {
+      const chObj = chapters.find((c) => c.id === session.chs[0]);
+      chapterMapping = chObj ? `${chObj.sam} > ${chObj.sth} > Chapter ${chObj.n}` : String(session.chs[0]);
+    } else if (session.chs.length > 1) {
+      chapterMapping = `${session.chs.length} Chapters Practice`;
+    }
+
+    const studentIdentifier = currentUser?.phone || currentUser?.email || currentUser?.id || 'guest_student';
+
+    // Automatically insert 1 summary row into student_progress_logs in Supabase & local storage
+    backend
+      .logStudentProgress({
+        student_phone: studentIdentifier,
+        mode: progressMode,
+        samhita,
+        chapter_mapping: chapterMapping,
+        total_questions: session.qs.length,
+        correct_count: correct,
+        wrong_count: incorrect,
+        score,
+        accuracy_pct: accuracyPct,
+        created_at: new Date(tEnd).toISOString(),
+      })
+      .catch((err) => console.warn('Student progress logging error:', err));
+
     // Cloud Database Synchronization: sync final score and timestamp to user profile
     if (currentUser) {
-      let correct = 0;
-      let incorrect = 0;
-      let unattempted = 0;
-      session.qs.forEach((q) => {
-        const chosen = session.ans[q.id];
-        if (chosen === undefined) {
-          unattempted++;
-        } else if (chosen === q.c) {
-          correct++;
-        } else {
-          incorrect++;
-        }
-      });
-
-      const score = correct * 4 - incorrect * 1;
-      const maxScore = session.qs.length * 4;
-      const scorePercent =
-        maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-
       backend
         .recordQuizAttempt(currentUser.id, {
           timestamp: new Date(tEnd).toISOString(),

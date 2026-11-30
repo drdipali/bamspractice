@@ -7,7 +7,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Play, ShoppingBag, ListTree, BookOpen, Layers, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react-native';
+import { Play, ShoppingBag, ListTree, BookOpen, Layers, TrendingUp, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { Header } from '../common/Header';
 import { TrialBanner } from '../student/TrialBanner';
@@ -15,6 +15,7 @@ import { ChapterTree } from './ChapterTree';
 import { BasketSummary } from './BasketSummary';
 import { BookmarksPanel } from './BookmarksPanel';
 import { FullMockTestPanel } from './FullMockTestPanel';
+import { MyGrowthDashboard } from '../student/MyGrowthDashboard';
 import { useApp } from '../../context/AppContext';
 import { Chapter } from '../../types';
 import { allocateQuestions } from '../../utils/allocator';
@@ -63,15 +64,23 @@ export const BuilderScreen: React.FC = () => {
     <View style={styles.container}>
       <TrialBanner />
       <Header
-        title={practiceMode === 'chapter_verified' ? 'Chapter-Wise Practice' : 'Mixed Practice & Mock Tests'}
+        title={
+          practiceMode === 'chapter_verified'
+            ? 'Chapter-Wise Practice'
+            : practiceMode === 'mixed_mock'
+            ? 'Mixed Practice & Mock Tests'
+            : 'My Growth Analytics'
+        }
         subtitle={
           practiceMode === 'chapter_verified'
             ? 'Practicing strictly verified, chapter-accurate questions.'
-            : 'Access full-syllabus AIAPGET weighted mock tests and practice pools.'
+            : practiceMode === 'mixed_mock'
+            ? 'Access full-syllabus AIAPGET weighted mock tests and practice pools.'
+            : 'Continuous performance trajectory across classical Samhitas & mock tests.'
         }
       />
 
-      {/* Practice Mode Switcher: Chapter-Wise Verified vs Mixed / Mock Practice */}
+      {/* Practice Mode Switcher: Chapter-Wise Verified vs Mixed / Mock Practice vs My Growth */}
       <View style={styles.practiceModeContainer}>
         <View style={styles.practiceModeSegment}>
           <TouchableOpacity
@@ -93,10 +102,10 @@ export const BuilderScreen: React.FC = () => {
                   practiceMode === 'chapter_verified' && styles.modeSegmentTitleActiveVerified,
                 ]}
               >
-                Chapter-Wise Practice
+                Chapter Practice
               </Text>
             </View>
-            <Text style={styles.modeSegmentSub}>✓ Verified accurate questions only</Text>
+            <Text style={styles.modeSegmentSub}>✓ Verified accurate</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -121,7 +130,32 @@ export const BuilderScreen: React.FC = () => {
                 Mixed &amp; Mock Tests
               </Text>
             </View>
-            <Text style={styles.modeSegmentSub}>Full-Syllabus Mock Engine</Text>
+            <Text style={styles.modeSegmentSub}>Full Mock Engine</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.modeSegmentBtn,
+              practiceMode === 'my_growth' && styles.modeSegmentBtnActiveGrowth,
+            ]}
+            onPress={() => setPracticeMode('my_growth')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.modeIconTitleRow}>
+              <TrendingUp
+                size={16}
+                color={practiceMode === 'my_growth' ? '#B45309' : THEME.colors.muted}
+              />
+              <Text
+                style={[
+                  styles.modeSegmentTitle,
+                  practiceMode === 'my_growth' && styles.modeSegmentTitleActiveGrowth,
+                ]}
+              >
+                📈 My Growth
+              </Text>
+            </View>
+            <Text style={styles.modeSegmentSub}>Performance Analytics</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -210,7 +244,10 @@ export const BuilderScreen: React.FC = () => {
           </View>
         )}
 
-        {practiceMode === 'mixed_mock' ? (
+        {practiceMode === 'my_growth' ? (
+          // Interactive My Growth Analytics Dashboard
+          <MyGrowthDashboard />
+        ) : practiceMode === 'mixed_mock' ? (
           // Full-Syllabus AIAPGET Mock Test View
           <FullMockTestPanel />
         ) : isTablet ? (
@@ -318,6 +355,15 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 2,
   },
+  modeSegmentBtnActiveGrowth: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#D97706',
+    shadowColor: '#D97706',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
+  },
   modeIconTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -333,6 +379,9 @@ const styles = StyleSheet.create({
   },
   modeSegmentTitleActiveMock: {
     color: '#1D4ED8',
+  },
+  modeSegmentTitleActiveGrowth: {
+    color: '#B45309',
   },
   modeSegmentSub: {
     fontSize: 11,

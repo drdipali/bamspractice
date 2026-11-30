@@ -1,10 +1,24 @@
 export type Difficulty = 0 | 1 | 2; // 0: Easy, 1: Medium, 2: Hard
 export type Language = 'en' | 'hi' | 'both';
 export type QuizMode = 'learning' | 'test';
-export type StudentPracticeMode = 'chapter_verified' | 'mixed_mock';
+export type StudentPracticeMode = 'chapter_verified' | 'mixed_mock' | 'my_growth';
 export type DistributionType = 'pooled' | 'equal' | 'proportional' | 'manual';
 export type ActiveView = 'auth' | 'build' | 'quiz' | 'result' | 'admin';
 export * from './auth';
+
+export interface StudentProgressLog {
+  id?: string;
+  student_phone: string;
+  mode: 'chapter' | 'mock' | 'custom';
+  samhita?: string;
+  chapter_mapping?: string;
+  total_questions: number;
+  correct_count: number;
+  wrong_count: number;
+  score: number;
+  accuracy_pct: number;
+  created_at?: string;
+}
 
 export type QuestionType =
   | 'standard'
