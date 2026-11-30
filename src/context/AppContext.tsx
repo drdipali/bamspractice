@@ -344,9 +344,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const exactTags = selectedChapters
         .map((id) => {
           const ch = chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id));
-          return ch ? `${ch.sam} > ${ch.sth} > Chapter ${ch.n}` : resolveExactChapterMapping(id);
+          if (ch) {
+            const chNum = typeof ch.n === 'number'
+              ? ch.n
+              : (String(ch.n).match(/\d+/) ? String(ch.n).match(/\d+/)![0] : ch.n);
+            const chLabel = chNum
+              ? `Chapter ${chNum}`
+              : (ch.name.toLowerCase().startsWith('chapter') ? ch.name : `Chapter ${ch.name}`);
+            return `${ch.sam} > ${ch.sth} > ${chLabel}`;
+          }
+          return resolveExactChapterMapping(id, chapters);
         })
-        .filter(Boolean);
+        .filter((t): t is string => Boolean(t) && !t.includes('...') && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'));
 
       // Query database dynamically for questions matching selected chapters
       // In chapter_verified mode, strictly fetch verified + valid questions only
@@ -385,17 +394,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }, 0);
 
       if (metadataSum > 0) {
-        setStatusMessage(
-          'Unable to load questions from Cloud DB. Please check your internet connection and try again.'
-        );
+        const msg = 'Unable to load verified questions from Cloud DB. Please check your internet connection and try again.';
+        setStatusMessage(msg);
+        throw new Error(msg);
       } else {
-        setStatusMessage(
-          verifiedOnly
-            ? 'No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")'
-            : 'No valid questions available for the selected chapters.'
-        );
+        const msg = verifiedOnly
+          ? 'No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")'
+          : 'No valid questions available for the selected chapters.';
+        setStatusMessage(msg);
+        throw new Error(msg);
       }
-      return;
     }
 
     setSession({

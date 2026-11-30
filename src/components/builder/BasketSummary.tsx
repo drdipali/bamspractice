@@ -6,8 +6,9 @@ import {
   TouchableOpacity,
   View,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
-import { Trash2, Play, BookOpen, Layers, CheckCircle2, AlertTriangle, Plus, Minus } from 'lucide-react-native';
+import { Trash2, Play, BookOpen, Layers, CheckCircle2, AlertTriangle, AlertCircle, X, Plus, Minus } from 'lucide-react-native';
 import { THEME, DIFFICULTY_LABELS } from '../../constants/theme';
 import { getChapterPath } from '../../constants/syllabusData';
 import { Chapter, Difficulty, DistributionType, QuizMode, SavedPracticeSet } from '../../types';
@@ -37,6 +38,22 @@ export const BasketSummary: React.FC = () => {
   } = useApp();
 
   const [modalVisible, setModalVisible] = useState(false);
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [generateError, setGenerateError] = useState<string | null>(null);
+
+  const handleGenerateTest = async () => {
+    if (activeChapters.length === 0 || alloc.finalCount === 0 || isGenerating) return;
+    setIsGenerating(true);
+    setGenerateError(null);
+    try {
+      await startQuiz();
+    } catch (err: any) {
+      console.warn('[BasketSummary] Error starting practice test:', err);
+      setGenerateError(err?.message || 'Failed to generate practice test. Please check your connection and try again.');
+    } finally {
+      setIsGenerating(false);
+    }
+  };
 
   const isVerifiedOnly = practiceMode === 'chapter_verified';
 
@@ -489,29 +506,55 @@ export const BasketSummary: React.FC = () => {
         </View>
       ) : null}
 
+      {/* Visible Error Banner if Generation Fails */}
+      {generateError ? (
+        <View style={styles.errorBox}>
+          <AlertCircle size={16} color="#DC2626" />
+          <Text style={styles.errorBoxText}>{generateError}</Text>
+          <TouchableOpacity
+            onPress={() => setGenerateError(null)}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+          >
+            <X size={14} color="#9CA3AF" />
+          </TouchableOpacity>
+        </View>
+      ) : null}
+
       {/* Main Action Buttons */}
       <View style={styles.actionsRow}>
         <TouchableOpacity
           style={[
             styles.primaryBtn,
-            (activeChapters.length === 0 || alloc.finalCount === 0) &&
+            (activeChapters.length === 0 || alloc.finalCount === 0 || isGenerating) &&
               styles.btnDisabled,
           ]}
-          disabled={activeChapters.length === 0 || alloc.finalCount === 0}
-          onPress={() => startQuiz()}
+          disabled={activeChapters.length === 0 || alloc.finalCount === 0 || isGenerating}
+          onPress={handleGenerateTest}
+          activeOpacity={0.8}
         >
-          <Play size={18} color={THEME.colors.brandInk} />
-          <Text style={styles.primaryBtnText}>
-            Generate practice test ({alloc.finalCount})
-          </Text>
+          {isGenerating ? (
+            <>
+              <ActivityIndicator size="small" color={THEME.colors.brandInk} />
+              <Text style={styles.primaryBtnText}>
+                Generating test ({alloc.finalCount})...
+              </Text>
+            </>
+          ) : (
+            <>
+              <Play size={18} color={THEME.colors.brandInk} />
+              <Text style={styles.primaryBtnText}>
+                Generate practice test ({alloc.finalCount})
+              </Text>
+            </>
+          )}
         </TouchableOpacity>
 
         <TouchableOpacity
           style={[
             styles.secondaryBtn,
-            activeChapters.length === 0 && styles.btnDisabled,
+            (activeChapters.length === 0 || isGenerating) && styles.btnDisabled,
           ]}
-          disabled={activeChapters.length === 0}
+          disabled={activeChapters.length === 0 || isGenerating}
           onPress={() => setModalVisible(true)}
         >
           <Text style={styles.secondaryBtnText}>Save as preset</Text>
@@ -907,6 +950,23 @@ const styles = StyleSheet.create({
   warningText: {
     fontSize: 13,
     color: THEME.colors.bad,
+    fontWeight: '500',
+    flex: 1,
+  },
+  errorBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    padding: 12,
+    borderRadius: THEME.radius.md,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: '#FECACA',
+  },
+  errorBoxText: {
+    fontSize: 13,
+    color: '#B91C1C',
     fontWeight: '500',
     flex: 1,
   },

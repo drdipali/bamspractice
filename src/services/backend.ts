@@ -1737,31 +1737,31 @@ class BackendService {
     const exactTags = Array.from(
       new Set(
         chapterIdsOrNames
-          .map((id) => resolveExactChapterMapping(id))
-          .filter((t) => t && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'))
+          .map((id) => {
+            if (typeof id === 'string' && id.includes('>') && id.includes('Chapter')) {
+              return id.trim();
+            }
+            return resolveExactChapterMapping(id);
+          })
+          .filter((t) => t && !t.includes('...') && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'))
       )
     );
 
-    // 1. Direct batch query to Supabase if configured (efficient query matching exact chapter_mapping)
+    // 1. Primary Strategy: Try Supabase RPC get_random_practice_questions (HTTP POST: No URL length limits)
     if (isRemoteSupabaseConfigured() && exactTags.length > 0) {
       try {
         const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        let query = client.from('questions').select('*');
+        const { data: rpcData, error: rpcError } = await client.rpc(
+          'get_random_practice_questions',
+          {
+            chapter_mappings: exactTags,
+            limit_count: Math.max(100, Math.min(500, exactTags.length * 5)),
+            verified_only: verifiedOnly,
+          }
+        );
 
-        if (exactTags.length === 1) {
-          const tag = exactTags[0];
-          query = query.or(`chapter_mapping.eq."${tag}",chapterName.eq."${tag}",ch.eq."${tag}"`);
-        } else {
-          query = query.in('chapter_mapping', exactTags);
-        }
-
-        if (verifiedOnly) {
-          query = query.or('is_chapter_verified.eq.true,is_manually_verified.eq.true');
-        }
-
-        const { data, error } = await query;
-        if (!error && data && data.length > 0) {
-          data.forEach((q: Question) => {
+        if (!rpcError && rpcData && Array.isArray(rpcData) && rpcData.length > 0) {
+          rpcData.forEach((q: Question) => {
             if (!seen.has(q.id) && checkCandidate(q)) {
               seen.add(q.id);
               result.push(q);
@@ -1771,23 +1771,64 @@ class BackendService {
             return result;
           }
         }
-      } catch (err) {
-        console.warn('[Backend] Direct batch Supabase query error:', err);
+      } catch (rpcErr) {
+        // RPC not deployed yet on remote Supabase; smoothly continue to parallel chunked batch query
+        console.warn('[Backend] Supabase RPC get_random_practice_questions skipped, using chunked batch query:', rpcErr);
       }
     }
 
-    // 2. Fetch via per-chapter cache/lookup
-    for (const tag of exactTags) {
-      const qs = await this.getQuestionsForChapter(tag, verifiedOnly);
-      qs.forEach((q) => {
-        if (!seen.has(q.id) && checkCandidate(q)) {
-          seen.add(q.id);
-          result.push(q);
+    // 2. Parallel Chunked Batch Queries (Prevents HTTP 414 URI Too Long when 20-58+ chapters are selected)
+    if (isRemoteSupabaseConfigured() && exactTags.length > 0 && result.length === 0) {
+      try {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const BATCH_SIZE = 8; // Ultra-safe batch size keeping GET query URLs well below 400 characters
+        const batches: string[][] = [];
+        for (let i = 0; i < exactTags.length; i += BATCH_SIZE) {
+          batches.push(exactTags.slice(i, i + BATCH_SIZE));
         }
-      });
+
+        // Fetch all batches in parallel
+        const batchPromises = batches.map(async (batch) => {
+          try {
+            let query = client.from('questions').select('*');
+            if (batch.length === 1) {
+              const tag = batch[0];
+              query = query.or(`chapter_mapping.eq."${tag}",chapterName.eq."${tag}",ch.eq."${tag}"`);
+            } else {
+              query = query.in('chapter_mapping', batch);
+            }
+
+            if (verifiedOnly) {
+              query = query.or('is_chapter_verified.eq.true,is_manually_verified.eq.true');
+            }
+
+            const { data, error } = await query;
+            if (!error && data && Array.isArray(data)) {
+              return data as Question[];
+            }
+          } catch (batchErr) {
+            console.warn('[Backend] Batch query chunk error:', batchErr);
+          }
+          return [];
+        });
+
+        const batchResults = await Promise.all(batchPromises);
+        batchResults.flat().forEach((q) => {
+          if (!seen.has(q.id) && checkCandidate(q)) {
+            seen.add(q.id);
+            result.push(q);
+          }
+        });
+
+        if (result.length > 0) {
+          return result;
+        }
+      } catch (err) {
+        console.warn('[Backend] Direct chunked Supabase query error:', err);
+      }
     }
 
-    // 3. Fallback: search in-memory questions matching exact canonical tags
+    // 3. Fallback: check cached / in-memory questions
     if (result.length === 0 && this.questions.length > 0) {
       const tagSet = new Set(exactTags.map((t) => t.toLowerCase()));
       this.questions.forEach((q) => {
@@ -1802,7 +1843,7 @@ class BackendService {
       });
     }
 
-    // 4. Lazy fallback sync if question bank is unpopulated
+    // 4. Lazy fallback sync if question bank is completely unpopulated
     if (result.length === 0 && this.questions.length === 0) {
       await this.syncFromCloud(false).catch(() => {});
       const tagSet = new Set(exactTags.map((t) => t.toLowerCase()));
