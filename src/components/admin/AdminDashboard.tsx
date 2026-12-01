@@ -200,14 +200,14 @@ export const AdminDashboard: React.FC = () => {
           <View style={styles.shieldBadge}>
             <Shield size={20} color={THEME.colors.brandInk} />
           </View>
-          <View>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
               <Text style={styles.headerTitle}>BAMS Cloud Admin Console</Text>
               <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
                 <Text style={{ fontSize: 10, fontWeight: '700', color: '#166534' }}>v1.2.3 Online</Text>
               </View>
             </View>
-            <Text style={styles.headerSubtitle}>
+            <Text style={styles.headerSubtitle} numberOfLines={1}>
               Logged in as <Text style={{ fontWeight: '700' }}>{currentUser?.email}</Text>
             </Text>
           </View>
@@ -731,8 +731,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    flexShrink: 1,
-    minWidth: 0,
+    flex: 1,
+    minWidth: 240,
   },
   shieldBadge: {
     width: 38,
@@ -745,9 +745,10 @@ const styles = StyleSheet.create({
   },
   headerTitle: {
     fontFamily: THEME.fonts.serif,
-    fontSize: 18,
+    fontSize: 17,
     fontWeight: '700',
     color: THEME.colors.ink,
+    flexShrink: 1,
   },
   headerSubtitle: {
     fontSize: 12,
@@ -758,6 +759,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     flexWrap: 'wrap',
     gap: 8,
+    maxWidth: '100%',
   },
   aiSettingsBtn: {
     flexDirection: 'row',
