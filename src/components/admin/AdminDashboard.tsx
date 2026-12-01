@@ -734,6 +734,7 @@ const styles = StyleSheet.create({
   headerMobile: {
     flexDirection: 'column',
     alignItems: 'stretch',
+    justifyContent: 'flex-start',
   },
   headerLeft: {
     flexDirection: 'row',
@@ -743,7 +744,9 @@ const styles = StyleSheet.create({
     minWidth: 240,
   },
   headerLeftMobile: {
-    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    flexBasis: 'auto',
     width: '100%',
     minWidth: 0,
   },
