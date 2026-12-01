@@ -2896,7 +2896,7 @@ class BackendService {
           correct_count: q.correct,
           wrong_count: q.incorrect,
           score: q.score,
-          accuracy_pct: q.scorePercent || (q.correct + q.incorrect > 0 ? Math.round((q.correct / (q.correct + q.incorrect)) * 100) : 0),
+          accuracy_pct: q.correct + q.incorrect > 0 ? Math.round((q.correct / (q.correct + q.incorrect)) * 100) : 0,
           created_at: q.timestamp,
         };
       });

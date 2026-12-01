@@ -42,7 +42,7 @@ export const ChapterAccuracyList: React.FC<ChapterAccuracyListProps> = ({
 
               <View style={styles.ratioBox}>
                 <Text style={styles.ratioText}>
-                  {stat.correct}/{stat.total}
+                  {stat.correct}/{stat.attempted ?? stat.total}
                 </Text>
                 <Text style={styles.percentText}>{stat.accuracy}%</Text>
               </View>

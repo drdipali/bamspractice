@@ -274,18 +274,26 @@ export const AdminDashboard: React.FC = () => {
       )}
 
       {/* Admin Tab Switcher */}
-      <View style={styles.navTabsBar}>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={styles.navTabsScroll}
+        contentContainerStyle={styles.navTabsBar}
+      >
         <TouchableOpacity
           style={[styles.navTab, activeTab === 'cms' && styles.navTabActive]}
           onPress={() => setActiveTab('cms')}
           activeOpacity={0.7}
         >
           <BookOpen size={15} color={activeTab === 'cms' ? THEME.colors.brand : THEME.colors.muted} />
-          <Text style={[styles.navTabText, activeTab === 'cms' && styles.navTabTextActive]}>
+          <Text
+            style={[styles.navTabText, activeTab === 'cms' && styles.navTabTextActive]}
+            numberOfLines={1}
+          >
             Question Management (CMS)
           </Text>
           <View style={styles.tabBadge}>
-            <Text style={styles.tabBadgeText}>Cloud DB</Text>
+            <Text style={styles.tabBadgeText} numberOfLines={1}>Cloud DB</Text>
           </View>
         </TouchableOpacity>
 
@@ -295,11 +303,14 @@ export const AdminDashboard: React.FC = () => {
           activeOpacity={0.7}
         >
           <Layers size={15} color={activeTab === 'blueprint' ? THEME.colors.brand : THEME.colors.muted} />
-          <Text style={[styles.navTabText, activeTab === 'blueprint' && styles.navTabTextActive]}>
+          <Text
+            style={[styles.navTabText, activeTab === 'blueprint' && styles.navTabTextActive]}
+            numberOfLines={1}
+          >
             Mock Blueprint
           </Text>
           <View style={styles.tabBadge}>
-            <Text style={styles.tabBadgeText}>120 Qs</Text>
+            <Text style={styles.tabBadgeText} numberOfLines={1}>120 Qs</Text>
           </View>
         </TouchableOpacity>
 
@@ -310,17 +321,20 @@ export const AdminDashboard: React.FC = () => {
             activeOpacity={0.7}
           >
             <Users size={15} color={activeTab === 'users' ? THEME.colors.brand : THEME.colors.muted} />
-            <Text style={[styles.navTabText, activeTab === 'users' && styles.navTabTextActive]}>
+            <Text
+              style={[styles.navTabText, activeTab === 'users' && styles.navTabTextActive]}
+              numberOfLines={1}
+            >
               User Directory &amp; Activity ({users.length})
             </Text>
             {pendingUsers.length > 0 && (
               <View style={styles.pendingTabBadge}>
-                <Text style={styles.pendingTabBadgeText}>🔔 {pendingUsers.length}</Text>
+                <Text style={styles.pendingTabBadgeText} numberOfLines={1}>🔔 {pendingUsers.length}</Text>
               </View>
             )}
           </TouchableOpacity>
         )}
-      </View>
+      </ScrollView>
 
       <ScrollView contentContainerStyle={styles.scrollContent}>
         {activeTab === 'cms' ? (
@@ -696,23 +710,29 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: THEME.colors.bg,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'hidden',
   },
   header: {
     backgroundColor: THEME.colors.surface,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: THEME.colors.line,
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 12,
+    gap: 10,
+    width: '100%',
   },
   headerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
+    flexShrink: 1,
+    minWidth: 0,
   },
   shieldBadge: {
     width: 38,
@@ -721,6 +741,7 @@ const styles = StyleSheet.create({
     backgroundColor: THEME.colors.brand,
     justifyContent: 'center',
     alignItems: 'center',
+    flexShrink: 0,
   },
   headerTitle: {
     fontFamily: THEME.fonts.serif,
@@ -735,6 +756,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   aiSettingsBtn: {
@@ -795,17 +817,26 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: THEME.colors.brandInk,
   },
-  navTabsBar: {
-    flexDirection: 'row',
+  navTabsScroll: {
+    flexGrow: 0,
+    flexShrink: 0,
     backgroundColor: '#FFF',
     borderBottomWidth: 1,
     borderBottomColor: THEME.colors.line,
-    paddingHorizontal: 16,
+    width: '100%',
+    maxWidth: '100%',
+  },
+  navTabsBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FFF',
+    paddingHorizontal: 14,
     gap: 8,
   },
   navTab: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexShrink: 0,
     gap: 8,
     paddingVertical: 12,
     paddingHorizontal: 14,
@@ -829,6 +860,7 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     paddingHorizontal: 6,
     borderRadius: 4,
+    flexShrink: 0,
   },
   tabBadgeText: {
     fontSize: 10,
@@ -836,7 +868,7 @@ const styles = StyleSheet.create({
     color: '#92400E',
   },
   scrollContent: {
-    padding: 16,
+    padding: 12,
     maxWidth: 1000,
     width: '100%',
     alignSelf: 'center',

@@ -72,12 +72,22 @@ export const MyGrowthDashboard: React.FC = () => {
     fetchLogs();
   }, [studentIdentifier]);
 
+  // Shared accuracy formula across all KPIs, charts, and Recent Sessions:
+  // accuracy = correct_count / (correct_count + wrong_count), ignoring skipped/unattempted questions.
+  const computeAttemptedAccuracy = (correct?: number, wrong?: number) => {
+    const c = correct || 0;
+    const w = wrong || 0;
+    const attempted = c + w;
+    return attempted > 0 ? Math.round((c / attempted) * 100) : 0;
+  };
+
   // 1. Calculate Top KPI Cards
-  const { totalQuestions, overallAccuracy, totalCorrect, totalTests, dailyStreak } =
+  const { totalQuestions, totalAttempted, overallAccuracy, totalCorrect, totalTests, dailyStreak } =
     useMemo(() => {
       if (!logs || logs.length === 0) {
         return {
           totalQuestions: 0,
+          totalAttempted: 0,
           overallAccuracy: 0,
           totalCorrect: 0,
           totalTests: 0,
@@ -95,13 +105,8 @@ export const MyGrowthDashboard: React.FC = () => {
         wSum += log.wrong_count || 0;
       });
 
-      const totalAttempted = cSum + wSum;
-      const accuracy =
-        totalAttempted > 0
-          ? Math.round((cSum / totalAttempted) * 100)
-          : qSum > 0
-          ? Math.round((cSum / qSum) * 100)
-          : 0;
+      const attemptedSum = cSum + wSum;
+      const accuracy = computeAttemptedAccuracy(cSum, wSum);
 
       // Calculate Daily Streak
       const activeDates = new Set<string>();
@@ -145,6 +150,7 @@ export const MyGrowthDashboard: React.FC = () => {
 
       return {
         totalQuestions: qSum,
+        totalAttempted: attemptedSum,
         overallAccuracy: accuracy,
         totalCorrect: cSum,
         totalTests: logs.length,
@@ -180,18 +186,22 @@ export const MyGrowthDashboard: React.FC = () => {
         month: 'short',
         day: 'numeric',
       });
+      const correctCount = log.correct_count || 0;
+      const wrongCount = log.wrong_count || 0;
+      const attemptedCount = correctCount + wrongCount;
       return {
         index: idx + 1,
         date: log.created_at,
         formattedDate,
-        accuracy_pct: log.accuracy_pct || 0,
+        accuracy_pct: computeAttemptedAccuracy(correctCount, wrongCount),
         score: log.score || 0,
         mode: log.mode,
         samhita: log.samhita,
         chapter_mapping: log.chapter_mapping,
-        total_questions: log.total_questions,
-        correct_count: log.correct_count,
-        wrong_count: log.wrong_count,
+        total_questions: log.total_questions || 0,
+        attempted_count: attemptedCount,
+        correct_count: correctCount,
+        wrong_count: wrongCount,
       };
     });
   }, [logs, timeRange]);
@@ -202,7 +212,7 @@ export const MyGrowthDashboard: React.FC = () => {
 
     const samhitaMap: Record<
       string,
-      { totalQs: number; correctQs: number; scoreSum: number; sessions: number }
+      { totalQs: number; correctQs: number; wrongQs: number; scoreSum: number; sessions: number }
     > = {};
 
     logs.forEach((log) => {
@@ -211,20 +221,19 @@ export const MyGrowthDashboard: React.FC = () => {
       if (!rawSam || rawSam === 'All') rawSam = 'AIAPGET Mixed';
 
       if (!samhitaMap[rawSam]) {
-        samhitaMap[rawSam] = { totalQs: 0, correctQs: 0, scoreSum: 0, sessions: 0 };
+        samhitaMap[rawSam] = { totalQs: 0, correctQs: 0, wrongQs: 0, scoreSum: 0, sessions: 0 };
       }
       samhitaMap[rawSam].totalQs += log.total_questions || 0;
       samhitaMap[rawSam].correctQs += log.correct_count || 0;
+      samhitaMap[rawSam].wrongQs += log.wrong_count || 0;
       samhitaMap[rawSam].scoreSum += log.score || 0;
       samhitaMap[rawSam].sessions++;
     });
 
     return Object.entries(samhitaMap)
       .map(([samhita, stats]) => {
-        const accuracy =
-          stats.totalQs > 0
-            ? Math.round((stats.correctQs / stats.totalQs) * 100)
-            : 0;
+        const attemptedQs = stats.correctQs + stats.wrongQs;
+        const accuracy = computeAttemptedAccuracy(stats.correctQs, stats.wrongQs);
 
         let color = '#DC2626'; // < 50% Red
         let tierLabel = 'Needs Focus (<50%)';
@@ -239,6 +248,7 @@ export const MyGrowthDashboard: React.FC = () => {
         return {
           samhita,
           accuracy,
+          attemptedQuestions: attemptedQs,
           totalQuestions: stats.totalQs,
           correctCount: stats.correctQs,
           sessions: stats.sessions,
@@ -263,7 +273,9 @@ export const MyGrowthDashboard: React.FC = () => {
             fontSize: 12,
             boxShadow: '0 4px 16px rgba(0,0,0,0.25)',
             border: '1px solid #2C7D6B',
-            maxWidth: 240,
+            maxWidth: '100%',
+            whiteSpace: 'normal',
+            wordBreak: 'break-word',
             pointerEvents: 'none',
           }}
         >
@@ -275,9 +287,8 @@ export const MyGrowthDashboard: React.FC = () => {
               fontSize: 11,
               color: '#D1D5DB',
               marginBottom: 6,
-              whiteSpace: 'nowrap',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
+              whiteSpace: 'normal',
+              wordBreak: 'break-word',
             }}
           >
             {data.chapter_mapping || data.samhita || 'Practice Test'}
@@ -307,7 +318,8 @@ export const MyGrowthDashboard: React.FC = () => {
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 10, color: '#9CA3AF' }}>
             <span>Result:</span>
             <span>
-              {data.correct_count} / {data.total_questions} correct
+              {data.correct_count}/{data.attempted_count} answered
+              {data.attempted_count < data.total_questions ? ` (${data.total_questions} total)` : ''}
             </span>
           </div>
         </div>
@@ -330,6 +342,9 @@ export const MyGrowthDashboard: React.FC = () => {
             fontSize: 12,
             boxShadow: '0 4px 16px rgba(0,0,0,0.25)',
             border: '1px solid #374151',
+            maxWidth: '100%',
+            whiteSpace: 'normal',
+            wordBreak: 'break-word',
             pointerEvents: 'none',
           }}
         >
@@ -339,8 +354,9 @@ export const MyGrowthDashboard: React.FC = () => {
           <div style={{ color: data.color, fontWeight: '700', marginBottom: 4 }}>
             {data.accuracy}% Accuracy ({data.tierLabel})
           </div>
-          <div style={{ color: '#9CA3AF', fontSize: 11 }}>
-            {data.totalQuestions} questions attempted ({data.correctCount} correct) across {data.sessions} test{data.sessions === 1 ? '' : 's'}
+          <div style={{ color: '#9CA3AF', fontSize: 11, whiteSpace: 'normal', wordBreak: 'break-word' }}>
+            {data.correctCount}/{data.attemptedQuestions} answered
+            {data.attemptedQuestions < data.totalQuestions ? ` (${data.totalQuestions} total)` : ''} across {data.sessions} test{data.sessions === 1 ? '' : 's'}
           </div>
         </div>
       );
@@ -473,7 +489,8 @@ export const MyGrowthDashboard: React.FC = () => {
                 </View>
               </View>
               <Text style={styles.kpiSub}>
-                {totalCorrect} / {totalQuestions} correct answers
+                {totalCorrect} / {totalAttempted} answered
+                {totalAttempted < totalQuestions ? ` (${totalQuestions} total)` : ''}
               </Text>
             </View>
 
@@ -639,7 +656,11 @@ export const MyGrowthDashboard: React.FC = () => {
                       tickLine={false}
                       tickFormatter={(v) => (metric === 'accuracy' ? `${v}%` : `${v}`)}
                     />
-                    <Tooltip content={renderGrowthTooltip} />
+                    <Tooltip
+                      content={renderGrowthTooltip}
+                      wrapperStyle={{ maxWidth: '85vw', whiteSpace: 'normal', zIndex: 50 }}
+                      allowEscapeViewBox={{ x: false, y: true }}
+                    />
                     <Area
                       type="monotone"
                       dataKey={metric === 'accuracy' ? 'accuracy_pct' : 'score'}
@@ -659,11 +680,23 @@ export const MyGrowthDashboard: React.FC = () => {
           {/* Section 2: Samhita-Wise Mastery Bar Chart */}
           <View style={styles.chartPanel}>
             <View style={styles.chartPanelHeader}>
-              <View>
+              <View style={styles.masteryHeaderTextCol}>
                 <Text style={styles.chartTitle}>Classical Samhita Mastery</Text>
-                <Text style={styles.chartSubtitle}>
-                  Average accuracy % color-coded: 🟢 ≥75% Mastered · 🟡 50–74% Moderate · 🔴 &lt;50% Weak Area
-                </Text>
+                <Text style={styles.chartSubtitle}>Average accuracy % (correct / attempted):</Text>
+                <View style={styles.masteryLegendRow}>
+                  <View style={styles.masteryLegendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: '#15803D' }]} />
+                    <Text style={styles.masteryLegendText}>≥75% Mastered</Text>
+                  </View>
+                  <View style={styles.masteryLegendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: '#D97706' }]} />
+                    <Text style={styles.masteryLegendText}>50–74% Moderate</Text>
+                  </View>
+                  <View style={styles.masteryLegendItem}>
+                    <View style={[styles.legendDot, { backgroundColor: '#DC2626' }]} />
+                    <Text style={styles.masteryLegendText}>&lt;50% Weak Area</Text>
+                  </View>
+                </View>
               </View>
             </View>
 
@@ -680,7 +713,7 @@ export const MyGrowthDashboard: React.FC = () => {
                   <BarChart
                     layout="vertical"
                     data={samhitaMasteryData}
-                    margin={{ top: 10, right: 25, left: isTablet ? 30 : 0, bottom: 5 }}
+                    margin={{ top: 10, right: 20, left: isTablet ? 30 : 0, bottom: 5 }}
                   >
                     <CartesianGrid strokeDasharray="3 3" stroke="#F3F4F6" horizontal={false} />
                     <XAxis
@@ -699,7 +732,11 @@ export const MyGrowthDashboard: React.FC = () => {
                       tickLine={false}
                       width={isTablet ? 140 : 100}
                     />
-                    <Tooltip content={renderSamhitaTooltip} />
+                    <Tooltip
+                      content={renderSamhitaTooltip}
+                      wrapperStyle={{ maxWidth: '85vw', whiteSpace: 'normal', zIndex: 50 }}
+                      allowEscapeViewBox={{ x: false, y: true }}
+                    />
                     <Bar dataKey="accuracy" radius={[0, 4, 4, 0]} barSize={18}>
                       {samhitaMasteryData.map((entry, index) => (
                         <Cell key={`cell-${index}`} fill={entry.color} />
@@ -729,16 +766,22 @@ export const MyGrowthDashboard: React.FC = () => {
                     })
                   : 'Recent';
 
+                const correctCount = log.correct_count || 0;
+                const wrongCount = log.wrong_count || 0;
+                const attemptedCount = correctCount + wrongCount;
+                const totalQs = log.total_questions || 0;
+                const accPct = computeAttemptedAccuracy(correctCount, wrongCount);
+
                 const badgeBg =
-                  log.accuracy_pct >= 75
+                  accPct >= 75
                     ? '#DCFCE7'
-                    : log.accuracy_pct >= 50
+                    : accPct >= 50
                     ? '#FEF3C7'
                     : '#FEE2E2';
                 const badgeColor =
-                  log.accuracy_pct >= 75
+                  accPct >= 75
                     ? '#15803D'
-                    : log.accuracy_pct >= 50
+                    : accPct >= 50
                     ? '#B45309'
                     : '#B91C1C';
 
@@ -780,11 +823,14 @@ export const MyGrowthDashboard: React.FC = () => {
                     <View style={styles.logRightCol}>
                       <View style={[styles.accuracyBadge, { backgroundColor: badgeBg }]}>
                         <Text style={[styles.accuracyBadgeText, { color: badgeColor }]}>
-                          {log.accuracy_pct}%
+                          {accPct}%
                         </Text>
                       </View>
                       <Text style={styles.logScoreText}>
-                        {log.score > 0 ? `+${log.score}` : log.score} pts · {log.correct_count}/{log.total_questions}
+                        {log.score > 0 ? `+${log.score}` : log.score} pts ·{' '}
+                        {attemptedCount < totalQs
+                          ? `${correctCount}/${attemptedCount} answered (${totalQs} total)`
+                          : `${correctCount}/${totalQs} answered`}
                       </Text>
                     </View>
                   </View>
@@ -997,6 +1043,8 @@ const styles = StyleSheet.create({
     padding: 16,
     borderWidth: 1,
     borderColor: THEME.colors.line,
+    width: '100%',
+    maxWidth: '100%',
   },
   chartPanelHeader: {
     flexDirection: 'row',
@@ -1005,6 +1053,35 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     flexWrap: 'wrap',
     gap: 12,
+    width: '100%',
+  },
+  masteryHeaderTextCol: {
+    width: '100%',
+    maxWidth: '100%',
+  },
+  masteryLegendRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    columnGap: 12,
+    rowGap: 6,
+    marginTop: 6,
+    width: '100%',
+  },
+  masteryLegendItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+  },
+  legendDot: {
+    width: 9,
+    height: 9,
+    borderRadius: 5,
+  },
+  masteryLegendText: {
+    fontSize: 12,
+    color: THEME.colors.muted,
+    fontWeight: '500',
   },
   chartTitle: {
     fontFamily: THEME.fonts.serif,
@@ -1054,7 +1131,8 @@ const styles = StyleSheet.create({
   },
   rechartsWrapper: {
     width: '100%',
-    overflow: 'hidden',
+    maxWidth: '100%',
+    overflow: 'visible',
   },
   emptyChartBox: {
     padding: 32,
@@ -1069,6 +1147,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     borderTopWidth: 1,
     borderTopColor: THEME.colors.line,
+    width: '100%',
   },
   logRow: {
     flexDirection: 'row',
@@ -1077,16 +1156,18 @@ const styles = StyleSheet.create({
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: '#F3F4F6',
-    gap: 12,
+    gap: 10,
+    width: '100%',
   },
   logLeftCol: {
     flex: 1,
-    minWidth: 160,
+    minWidth: 110,
   },
   logModeRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
+    flexWrap: 'wrap',
+    gap: 6,
     marginBottom: 3,
   },
   modeBadge: {
@@ -1121,6 +1202,8 @@ const styles = StyleSheet.create({
   },
   logRightCol: {
     alignItems: 'flex-end',
+    flexShrink: 0,
+    maxWidth: '54%',
   },
   accuracyBadge: {
     paddingHorizontal: 8,
@@ -1135,5 +1218,6 @@ const styles = StyleSheet.create({
   logScoreText: {
     fontSize: 11,
     color: THEME.colors.muted,
+    textAlign: 'right',
   },
 });

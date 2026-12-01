@@ -576,9 +576,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const maxScore = session.qs.length * 4;
     const scorePercent = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
     const attempted = correct + incorrect;
-    const accuracyPct = attempted > 0
-      ? Math.round((correct / attempted) * 100)
-      : (session.qs.length > 0 ? Math.round((correct / session.qs.length) * 100) : 0);
+    const accuracyPct = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
 
     // Determine mode and chapter taxonomy details for progress analytics
     const progressMode: 'chapter' | 'mock' | 'custom' = session.isMockTest
@@ -656,7 +654,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let unattempted = 0;
     const byChapter: Record<
       string | number,
-      { chapterId: string | number; chapterName?: string; total: number; correct: number; accuracy: number }
+      { chapterId: string | number; chapterName?: string; total: number; attempted: number; correct: number; accuracy: number }
     > = {};
     const wrongQuestions: Question[] = [];
 
@@ -668,6 +666,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           chapterId: chKey,
           chapterName: q.chapterName,
           total: 0,
+          attempted: 0,
           correct: 0,
           accuracy: 0,
         };
@@ -676,18 +675,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       if (chosen === undefined) {
         unattempted++;
-      } else if (chosen === q.c) {
-        correct++;
-        byChapter[chKey].correct++;
       } else {
-        incorrect++;
-        wrongQuestions.push(q);
+        byChapter[chKey].attempted++;
+        if (chosen === q.c) {
+          correct++;
+          byChapter[chKey].correct++;
+        } else {
+          incorrect++;
+          wrongQuestions.push(q);
+        }
       }
     });
 
     Object.keys(byChapter).forEach((key) => {
       const stat = byChapter[key];
-      stat.accuracy = stat.total > 0 ? Math.round((stat.correct / stat.total) * 100) : 0;
+      stat.accuracy = stat.attempted > 0 ? Math.round((stat.correct / stat.attempted) * 100) : 0;
     });
 
     // Subject-level performance analysis for Mock Tests and Revision Focus

@@ -8,6 +8,7 @@ import {
   ScrollView,
   Switch,
   ActivityIndicator,
+  useWindowDimensions,
 } from 'react-native';
 import {
   Layers,
@@ -28,6 +29,8 @@ import { DEFAULT_MOCK_BLUEPRINT } from '../../services/backend';
 
 export const AdminMockBlueprint: React.FC = () => {
   const { mockBlueprint, updateMockBlueprint } = useApp();
+  const { width } = useWindowDimensions();
+  const isMobile = width < 680;
   const [items, setItems] = useState<MockBlueprintItem[]>([]);
   const [isSaving, setIsSaving] = useState(false);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
@@ -165,89 +168,173 @@ export const AdminMockBlueprint: React.FC = () => {
 
       {/* Blueprint Table */}
       <View style={styles.tableCard}>
-        <View style={styles.tableHeader}>
-          <Text style={[styles.thText, styles.thSubject]}>Subject / Topic Name</Text>
-          <Text style={[styles.thText, styles.thWeightage]}>Weightage (Qs)</Text>
-          <Text style={[styles.thText, styles.thHighYield]}>High-Yield</Text>
-          <Text style={[styles.thText, styles.thActions]}>Action</Text>
-        </View>
+        {isMobile ? (
+          <View style={styles.mobileTableHeader}>
+            <Text style={styles.thText}>Blueprint Subjects &amp; Question Weightage</Text>
+          </View>
+        ) : (
+          <View style={styles.tableHeader}>
+            <Text style={[styles.thText, styles.thSubject]}>Subject / Topic Name</Text>
+            <Text style={[styles.thText, styles.thWeightage]}>Weightage (Qs)</Text>
+            <Text style={[styles.thText, styles.thHighYield]}>High-Yield</Text>
+            <Text style={[styles.thText, styles.thActions]}>Action</Text>
+          </View>
+        )}
 
-        {items.map((item, index) => (
-          <View key={item.id || index} style={styles.tableRow}>
-            {/* Subject Name Input */}
-            <View style={styles.colSubject}>
-              <TextInput
-                style={styles.subjectInput}
-                value={item.subject}
-                onChangeText={(txt) => handleSubjectNameChange(index, txt)}
-                placeholder="Subject Name..."
-                placeholderTextColor="#94A3B8"
-              />
-            </View>
-
-            {/* Weightage Number Stepper */}
-            <View style={styles.colWeightage}>
-              <View style={styles.stepperContainer}>
-                <TouchableOpacity
-                  style={styles.stepBtn}
-                  onPress={() => handleStepWeightage(index, -1)}
-                >
-                  <Text style={styles.stepBtnText}>−</Text>
-                </TouchableOpacity>
-
+        {items.map((item, index) =>
+          isMobile ? (
+            <View key={item.id || index} style={styles.mobileTableRow}>
+              {/* Full-width Subject Name Input with wrapping support */}
+              <View style={styles.mobileColSubject}>
+                <Text style={styles.mobileFieldLabel}>Subject / Topic</Text>
                 <TextInput
-                  style={styles.weightageInput}
-                  value={String(item.weightage_questions)}
-                  keyboardType="numeric"
-                  onChangeText={(val) => handleWeightageChange(index, val)}
+                  style={styles.mobileSubjectInput}
+                  value={item.subject}
+                  onChangeText={(txt) => handleSubjectNameChange(index, txt)}
+                  placeholder="Subject Name..."
+                  placeholderTextColor="#94A3B8"
+                  multiline
                 />
+              </View>
 
+              {/* Controls Row: Weightage Stepper + High-Yield + Delete */}
+              <View style={styles.mobileControlsRow}>
+                <View style={styles.mobileStepperWrap}>
+                  <View style={styles.stepperContainer}>
+                    <TouchableOpacity
+                      style={styles.stepBtn}
+                      onPress={() => handleStepWeightage(index, -1)}
+                    >
+                      <Text style={styles.stepBtnText}>−</Text>
+                    </TouchableOpacity>
+
+                    <TextInput
+                      style={styles.weightageInput}
+                      value={String(item.weightage_questions)}
+                      keyboardType="numeric"
+                      onChangeText={(val) => handleWeightageChange(index, val)}
+                    />
+
+                    <TouchableOpacity
+                      style={styles.stepBtn}
+                      onPress={() => handleStepWeightage(index, 1)}
+                    >
+                      <Text style={styles.stepBtnText}>+</Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={styles.mobileQsUnit}>Qs</Text>
+                </View>
+
+                <View style={styles.mobileRightActions}>
+                  <TouchableOpacity
+                    style={[
+                      styles.highYieldToggle,
+                      item.is_high_yield && styles.highYieldToggleActive,
+                    ]}
+                    onPress={() => handleToggleHighYield(index)}
+                    activeOpacity={0.8}
+                  >
+                    <Flame
+                      size={14}
+                      color={item.is_high_yield ? '#DC2626' : '#94A3B8'}
+                    />
+                    <Text
+                      style={[
+                        styles.highYieldToggleText,
+                        item.is_high_yield && styles.highYieldToggleTextActive,
+                      ]}
+                    >
+                      {item.is_high_yield ? 'High Yield' : 'Standard'}
+                    </Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.deleteBtn}
+                    onPress={() => handleDeleteItem(index)}
+                    hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                  >
+                    <Trash2 size={16} color="#94A3B8" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <View key={item.id || index} style={styles.tableRow}>
+              {/* Subject Name Input */}
+              <View style={styles.colSubject}>
+                <TextInput
+                  style={styles.subjectInput}
+                  value={item.subject}
+                  onChangeText={(txt) => handleSubjectNameChange(index, txt)}
+                  placeholder="Subject Name..."
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+
+              {/* Weightage Number Stepper */}
+              <View style={styles.colWeightage}>
+                <View style={styles.stepperContainer}>
+                  <TouchableOpacity
+                    style={styles.stepBtn}
+                    onPress={() => handleStepWeightage(index, -1)}
+                  >
+                    <Text style={styles.stepBtnText}>−</Text>
+                  </TouchableOpacity>
+
+                  <TextInput
+                    style={styles.weightageInput}
+                    value={String(item.weightage_questions)}
+                    keyboardType="numeric"
+                    onChangeText={(val) => handleWeightageChange(index, val)}
+                  />
+
+                  <TouchableOpacity
+                    style={styles.stepBtn}
+                    onPress={() => handleStepWeightage(index, 1)}
+                  >
+                    <Text style={styles.stepBtnText}>+</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {/* High Yield Toggle */}
+              <View style={styles.colHighYield}>
                 <TouchableOpacity
-                  style={styles.stepBtn}
-                  onPress={() => handleStepWeightage(index, 1)}
+                  style={[
+                    styles.highYieldToggle,
+                    item.is_high_yield && styles.highYieldToggleActive,
+                  ]}
+                  onPress={() => handleToggleHighYield(index)}
+                  activeOpacity={0.8}
                 >
-                  <Text style={styles.stepBtnText}>+</Text>
+                  <Flame
+                    size={14}
+                    color={item.is_high_yield ? '#DC2626' : '#94A3B8'}
+                  />
+                  <Text
+                    style={[
+                      styles.highYieldToggleText,
+                      item.is_high_yield && styles.highYieldToggleTextActive,
+                    ]}
+                  >
+                    {item.is_high_yield ? 'High Yield' : 'Standard'}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {/* Delete Row Action */}
+              <View style={styles.colActions}>
+                <TouchableOpacity
+                  style={styles.deleteBtn}
+                  onPress={() => handleDeleteItem(index)}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Trash2 size={16} color="#94A3B8" />
                 </TouchableOpacity>
               </View>
             </View>
-
-            {/* High Yield Toggle */}
-            <View style={styles.colHighYield}>
-              <TouchableOpacity
-                style={[
-                  styles.highYieldToggle,
-                  item.is_high_yield && styles.highYieldToggleActive,
-                ]}
-                onPress={() => handleToggleHighYield(index)}
-                activeOpacity={0.8}
-              >
-                <Flame
-                  size={14}
-                  color={item.is_high_yield ? '#DC2626' : '#94A3B8'}
-                />
-                <Text
-                  style={[
-                    styles.highYieldToggleText,
-                    item.is_high_yield && styles.highYieldToggleTextActive,
-                  ]}
-                >
-                  {item.is_high_yield ? 'High Yield' : 'Standard'}
-                </Text>
-              </TouchableOpacity>
-            </View>
-
-            {/* Delete Row Action */}
-            <View style={styles.colActions}>
-              <TouchableOpacity
-                style={styles.deleteBtn}
-                onPress={() => handleDeleteItem(index)}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
-              >
-                <Trash2 size={16} color="#94A3B8" />
-              </TouchableOpacity>
-            </View>
-          </View>
-        ))}
+          )
+        )}
 
         {/* Table Footer with Live Sum */}
         <View style={styles.tableFooter}>
@@ -332,12 +419,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
+    flexShrink: 1,
+    minWidth: 0,
   },
   headerTitle: {
     fontFamily: THEME.fonts.serif,
     fontSize: 18,
     fontWeight: '700',
     color: THEME.colors.ink,
+    flexShrink: 1,
   },
   badgeNTA: {
     flexDirection: 'row',
@@ -414,6 +504,70 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#E2E8F0',
     overflow: 'hidden',
+    width: '100%',
+    maxWidth: '100%',
+  },
+  mobileTableHeader: {
+    backgroundColor: '#F8FAFC',
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+  },
+  mobileTableRow: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+    gap: 10,
+    width: '100%',
+  },
+  mobileColSubject: {
+    width: '100%',
+    gap: 4,
+  },
+  mobileFieldLabel: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+  },
+  mobileSubjectInput: {
+    fontSize: 14,
+    color: THEME.colors.ink,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontWeight: '600',
+    width: '100%',
+    minHeight: 38,
+  },
+  mobileControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
+    width: '100%',
+  },
+  mobileStepperWrap: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  mobileQsUnit: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  mobileRightActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   tableHeader: {
     flexDirection: 'row',
@@ -432,14 +586,14 @@ const styles = StyleSheet.create({
     letterSpacing: 0.5,
   },
   thSubject: {
-    flex: 2,
+    flex: 2.3,
   },
   thWeightage: {
-    flex: 1.2,
+    flex: 1.1,
     textAlign: 'center',
   },
   thHighYield: {
-    flex: 1.2,
+    flex: 1.1,
     textAlign: 'center',
   },
   thActions: {
@@ -455,8 +609,9 @@ const styles = StyleSheet.create({
     borderBottomColor: '#F1F5F9',
   },
   colSubject: {
-    flex: 2,
+    flex: 2.3,
     paddingRight: 10,
+    minWidth: 0,
   },
   subjectInput: {
     fontSize: 13,
@@ -470,7 +625,7 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   colWeightage: {
-    flex: 1.2,
+    flex: 1.1,
     alignItems: 'center',
   },
   stepperContainer: {
@@ -502,7 +657,7 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
   },
   colHighYield: {
-    flex: 1.2,
+    flex: 1.1,
     alignItems: 'center',
   },
   highYieldToggle: {
@@ -541,8 +696,10 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
     paddingVertical: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     backgroundColor: '#F8FAFC',
   },
   tableFooterLabel: {

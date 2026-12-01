@@ -143,6 +143,7 @@ export interface ChapterStat {
   chapterId: string | number;
   chapterName?: string;
   total: number;
+  attempted?: number;
   correct: number;
   accuracy: number;
 }
