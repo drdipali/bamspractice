@@ -6,6 +6,7 @@ import {
   Text,
   TextInput,
   TouchableOpacity,
+  useWindowDimensions,
   View,
 } from 'react-native';
 import {
@@ -44,6 +45,8 @@ import { GeminiService } from '../../services/gemini';
 
 export const AdminDashboard: React.FC = () => {
   const { setView, currentUser, refreshQuestions } = useApp();
+  const { width } = useWindowDimensions();
+  const isMobile = width < 640;
   const [activeTab, setActiveTab] = useState<'users' | 'cms' | 'blueprint'>('cms');
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
@@ -195,13 +198,13 @@ export const AdminDashboard: React.FC = () => {
   return (
     <View style={styles.container}>
       {/* Admin Header */}
-      <View style={styles.header}>
-        <View style={styles.headerLeft}>
+      <View style={[styles.header, isMobile && styles.headerMobile]}>
+        <View style={[styles.headerLeft, isMobile && styles.headerLeftMobile]}>
           <View style={styles.shieldBadge}>
             <Shield size={20} color={THEME.colors.brandInk} />
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, width: '100%' }}>
               <Text style={styles.headerTitle}>BAMS Cloud Admin Console</Text>
               <View style={{ backgroundColor: '#DCFCE7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
                 <Text style={{ fontSize: 10, fontWeight: '700', color: '#166534' }}>v1.2.3 Online</Text>
@@ -213,7 +216,7 @@ export const AdminDashboard: React.FC = () => {
           </View>
         </View>
 
-        <View style={styles.headerActions}>
+        <View style={[styles.headerActions, isMobile && styles.headerActionsMobile]}>
           {isSuper && (
             <TouchableOpacity
               style={styles.manageEditorsBtn}
@@ -726,6 +729,11 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 10,
     width: '100%',
+    maxWidth: '100%',
+  },
+  headerMobile: {
+    flexDirection: 'column',
+    alignItems: 'stretch',
   },
   headerLeft: {
     flexDirection: 'row',
@@ -733,6 +741,11 @@ const styles = StyleSheet.create({
     gap: 10,
     flex: 1,
     minWidth: 240,
+  },
+  headerLeftMobile: {
+    flex: 0,
+    width: '100%',
+    minWidth: 0,
   },
   shieldBadge: {
     width: 38,
@@ -760,6 +773,9 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 8,
     maxWidth: '100%',
+  },
+  headerActionsMobile: {
+    width: '100%',
   },
   aiSettingsBtn: {
     flexDirection: 'row',
