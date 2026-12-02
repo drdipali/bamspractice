@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import {
   Alert,
+  Platform,
   StyleSheet,
   Text,
   TouchableOpacity,
@@ -10,7 +11,6 @@ import {
   Bookmark,
   Play,
   Trash2,
-  Sparkles,
   ChevronDown,
   ChevronRight,
   BookOpen,
@@ -36,6 +36,7 @@ export const BookmarksPanel: React.FC = () => {
     clearAllBookmarks,
     clearChapterBookmarks,
     startQuiz,
+    setPracticeMode,
   } = useApp();
 
   const [revisionMode, setRevisionMode] = useState<QuizMode>('learning');
@@ -88,9 +89,17 @@ export const BookmarksPanel: React.FC = () => {
 
   const handleClearAll = () => {
     if (totalCount === 0) return;
+    const msg = `Are you sure you want to clear all ${totalCount} bookmarked question${totalCount > 1 ? 's' : ''}?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(msg)) {
+        setSelectedChapterIds([]);
+        clearAllBookmarks();
+      }
+      return;
+    }
     Alert.alert(
       'Clear All Revision Bookmarks',
-      `Are you sure you want to clear all ${totalCount} bookmarked question${totalCount > 1 ? 's' : ''}?`,
+      msg,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -106,9 +115,19 @@ export const BookmarksPanel: React.FC = () => {
   };
 
   const handleClearChapter = (group: ChapterBookmarkGroup) => {
+    const msg = `Remove ${group.ids.length} bookmark${group.ids.length > 1 ? 's' : ''} from "${getChapterPath(group.chapter)}"?`;
+    if (Platform.OS === 'web' && typeof window !== 'undefined' && typeof window.confirm === 'function') {
+      if (window.confirm(msg)) {
+        clearChapterBookmarks(group.chapter.id);
+        setSelectedChapterIds((prev) =>
+          prev.filter((id) => id !== group.chapter.id)
+        );
+      }
+      return;
+    }
     Alert.alert(
       'Clear Chapter Bookmarks',
-      `Remove ${group.ids.length} bookmark${group.ids.length > 1 ? 's' : ''} from "${getChapterPath(group.chapter)}"?`,
+      msg,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -161,19 +180,21 @@ export const BookmarksPanel: React.FC = () => {
 
       {totalCount === 0 ? (
         <View style={styles.emptyBox}>
-          <Sparkles
-            size={20}
-            color={THEME.colors.muted}
-            style={{ marginBottom: 6 }}
-          />
-          <Text style={styles.emptyTitle}>No saved revision questions</Text>
+          <View style={styles.emptyIconCircle}>
+            <Bookmark size={28} color="#B45309" />
+          </View>
+          <Text style={styles.emptyTitle}>No Bookmarked Questions Yet</Text>
           <Text style={styles.emptyText}>
-            While solving quizzes or reviewing exam results, tap the{' '}
-            <Text style={{ fontWeight: '700' }}>🔖 Bookmark</Text> button on
-            tricky questions. They will automatically be saved and organized here{' '}
-            <Text style={{ fontWeight: '700' }}>chapter-wise</Text> for
-            focused revision.
+            No bookmarked questions yet. Tap the Bookmark icon during any quiz to save tricky questions for revision.
           </Text>
+          <TouchableOpacity
+            style={styles.emptyActionBtn}
+            onPress={() => setPracticeMode('chapter_verified')}
+            activeOpacity={0.8}
+          >
+            <BookOpen size={15} color={THEME.colors.brandInk} />
+            <Text style={styles.emptyActionBtnText}>Explore Chapter Practice</Text>
+          </TouchableOpacity>
         </View>
       ) : (
         <View style={styles.activeContainer}>
@@ -267,7 +288,7 @@ export const BookmarksPanel: React.FC = () => {
                           activeOpacity={0.8}
                           accessibilityLabel={`Revise ${group.chapter.n}`}
                         >
-                          <Play size={11} color={THEME.colors.brandInk} />
+                          <Play size={11} color="#16241F" />
                           <Text style={styles.singleReviseText}>
                             Revise ({group.ids.length})
                           </Text>
@@ -327,12 +348,14 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.line,
     marginBottom: 16,
+    width: '100%',
+    maxWidth: '100%',
   },
   headerRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginBottom: 10,
+    marginBottom: 12,
     flexWrap: 'wrap',
     gap: 8,
   },
@@ -343,51 +366,81 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: THEME.fonts.serif,
-    fontSize: 16,
+    fontSize: 18,
     fontWeight: '700',
     color: THEME.colors.ink,
   },
   badge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     borderRadius: THEME.radius.pill,
     backgroundColor: THEME.colors.bg,
     borderWidth: 1,
     borderColor: THEME.colors.line,
   },
   badgeActive: {
-    backgroundColor: THEME.colors.accentSoft,
-    borderColor: THEME.colors.accent,
+    backgroundColor: '#FEF3C7',
+    borderColor: '#FCD34D',
   },
   badgeText: {
-    fontSize: 11,
+    fontSize: 12,
     fontWeight: '600',
     color: THEME.colors.muted,
   },
   badgeTextActive: {
-    color: THEME.colors.brandInk,
+    color: '#78350F',
+    fontWeight: '700',
   },
   emptyBox: {
-    paddingVertical: 14,
-    paddingHorizontal: 12,
+    paddingVertical: 32,
+    paddingHorizontal: 20,
     alignItems: 'center',
     borderWidth: 1,
     borderStyle: 'dashed',
     borderColor: THEME.colors.line,
     borderRadius: THEME.radius.md,
     backgroundColor: THEME.colors.bg,
+    gap: 8,
   },
-  emptyTitle: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: THEME.colors.ink,
+  emptyIconCircle: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    alignItems: 'center',
+    justifyContent: 'center',
     marginBottom: 4,
   },
+  emptyTitle: {
+    fontFamily: THEME.fonts.serif,
+    fontSize: 17,
+    fontWeight: '700',
+    color: THEME.colors.ink,
+    textAlign: 'center',
+  },
   emptyText: {
-    fontSize: 12,
+    fontSize: 13,
     color: THEME.colors.muted,
     textAlign: 'center',
-    lineHeight: 18,
+    lineHeight: 20,
+    maxWidth: 400,
+  },
+  emptyActionBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: THEME.colors.brand,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: THEME.radius.md,
+    marginTop: 6,
+  },
+  emptyActionBtnText: {
+    color: THEME.colors.brandInk,
+    fontSize: 13,
+    fontWeight: '600',
   },
   activeContainer: {
     gap: 12,
@@ -464,6 +517,7 @@ const styles = StyleSheet.create({
   },
   chapterCardLeft: {
     flex: 1,
+    minWidth: 0,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 8,
@@ -511,8 +565,8 @@ const styles = StyleSheet.create({
   },
   singleReviseText: {
     fontSize: 11,
-    fontWeight: '700',
-    color: THEME.colors.brandInk,
+    fontWeight: '800',
+    color: '#16241F',
   },
   chapterDeleteBtn: {
     padding: 6,
@@ -520,11 +574,13 @@ const styles = StyleSheet.create({
   },
   btnRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 4,
   },
   startBtn: {
     flex: 1,
+    minWidth: 200,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

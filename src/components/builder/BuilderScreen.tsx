@@ -7,7 +7,18 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Play, ShoppingBag, ListTree, BookOpen, Layers, TrendingUp, CheckCircle2, AlertCircle, RefreshCw } from 'lucide-react-native';
+import {
+  Play,
+  ShoppingBag,
+  ListTree,
+  BookOpen,
+  Layers,
+  TrendingUp,
+  Bookmark,
+  CheckCircle2,
+  AlertCircle,
+  RefreshCw,
+} from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { Header } from '../common/Header';
 import { TrialBanner } from '../student/TrialBanner';
@@ -29,12 +40,14 @@ export const BuilderScreen: React.FC = () => {
     startQuiz,
     practiceMode,
     setPracticeMode,
+    bookmarkedIds,
     refreshQuestions,
     cloudSyncError,
     isSyncing,
   } = useApp();
   const { width } = useWindowDimensions();
   const isTablet = width >= 820;
+  const isMobile = width < 640;
 
   useEffect(() => {
     if (refreshQuestions) refreshQuestions();
@@ -69,6 +82,8 @@ export const BuilderScreen: React.FC = () => {
             ? 'Chapter-Wise Practice'
             : practiceMode === 'mixed_mock'
             ? 'Mixed Practice & Mock Tests'
+            : practiceMode === 'bookmarks'
+            ? 'My Bookmarks & Revision'
             : 'My Growth Analytics'
         }
         subtitle={
@@ -76,16 +91,19 @@ export const BuilderScreen: React.FC = () => {
             ? 'Practicing strictly verified, chapter-accurate questions.'
             : practiceMode === 'mixed_mock'
             ? 'Access full-syllabus AIAPGET weighted mock tests and practice pools.'
+            : practiceMode === 'bookmarks'
+            ? 'Review and quiz yourself on saved tricky questions chapter-wise.'
             : 'Continuous performance trajectory across classical Samhitas & mock tests.'
         }
       />
 
-      {/* Practice Mode Switcher: Chapter-Wise Verified vs Mixed / Mock Practice vs My Growth */}
-      <View style={styles.practiceModeContainer}>
-        <View style={styles.practiceModeSegment}>
+      {/* Practice Mode Switcher: 4 Top-Level Tabs (2x2 Grid on Mobile < 640px) */}
+      <View style={[styles.practiceModeContainer, isMobile && styles.practiceModeContainerMobile]}>
+        <View style={[styles.practiceModeSegment, isMobile && styles.practiceModeSegmentMobile]}>
           <TouchableOpacity
             style={[
               styles.modeSegmentBtn,
+              isMobile && styles.modeSegmentBtnMobile,
               practiceMode === 'chapter_verified' && styles.modeSegmentBtnActiveVerified,
             ]}
             onPress={() => setPracticeMode('chapter_verified')}
@@ -93,24 +111,27 @@ export const BuilderScreen: React.FC = () => {
           >
             <View style={styles.modeIconTitleRow}>
               <BookOpen
-                size={16}
+                size={isMobile ? 14 : 16}
                 color={practiceMode === 'chapter_verified' ? '#047857' : THEME.colors.muted}
               />
               <Text
                 style={[
                   styles.modeSegmentTitle,
+                  isMobile && styles.modeSegmentTitleMobile,
                   practiceMode === 'chapter_verified' && styles.modeSegmentTitleActiveVerified,
                 ]}
+                numberOfLines={1}
               >
                 Chapter Practice
               </Text>
             </View>
-            <Text style={styles.modeSegmentSub}>✓ Verified accurate</Text>
+            <Text style={styles.modeSegmentSub} numberOfLines={1}>✓ Verified accurate</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={[
               styles.modeSegmentBtn,
+              isMobile && styles.modeSegmentBtnMobile,
               practiceMode === 'mixed_mock' && styles.modeSegmentBtnActiveMock,
             ]}
             onPress={() => setPracticeMode('mixed_mock')}
@@ -118,24 +139,27 @@ export const BuilderScreen: React.FC = () => {
           >
             <View style={styles.modeIconTitleRow}>
               <Layers
-                size={16}
+                size={isMobile ? 14 : 16}
                 color={practiceMode === 'mixed_mock' ? '#1D4ED8' : THEME.colors.muted}
               />
               <Text
                 style={[
                   styles.modeSegmentTitle,
+                  isMobile && styles.modeSegmentTitleMobile,
                   practiceMode === 'mixed_mock' && styles.modeSegmentTitleActiveMock,
                 ]}
+                numberOfLines={1}
               >
                 Mixed &amp; Mock Tests
               </Text>
             </View>
-            <Text style={styles.modeSegmentSub}>Full Mock Engine</Text>
+            <Text style={styles.modeSegmentSub} numberOfLines={1}>Full Mock Engine</Text>
           </TouchableOpacity>
 
           <TouchableOpacity
             style={[
               styles.modeSegmentBtn,
+              isMobile && styles.modeSegmentBtnMobile,
               practiceMode === 'my_growth' && styles.modeSegmentBtnActiveGrowth,
             ]}
             onPress={() => setPracticeMode('my_growth')}
@@ -143,19 +167,57 @@ export const BuilderScreen: React.FC = () => {
           >
             <View style={styles.modeIconTitleRow}>
               <TrendingUp
-                size={16}
+                size={isMobile ? 14 : 16}
                 color={practiceMode === 'my_growth' ? '#B45309' : THEME.colors.muted}
               />
               <Text
                 style={[
                   styles.modeSegmentTitle,
+                  isMobile && styles.modeSegmentTitleMobile,
                   practiceMode === 'my_growth' && styles.modeSegmentTitleActiveGrowth,
                 ]}
+                numberOfLines={1}
               >
                 📈 My Growth
               </Text>
             </View>
-            <Text style={styles.modeSegmentSub}>Performance Analytics</Text>
+            <Text style={styles.modeSegmentSub} numberOfLines={1}>Performance Analytics</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={[
+              styles.modeSegmentBtn,
+              isMobile && styles.modeSegmentBtnMobile,
+              practiceMode === 'bookmarks' && styles.modeSegmentBtnActiveBookmarks,
+            ]}
+            onPress={() => setPracticeMode('bookmarks')}
+            activeOpacity={0.8}
+          >
+            <View style={styles.modeIconTitleRow}>
+              <Bookmark
+                size={isMobile ? 14 : 15}
+                color={practiceMode === 'bookmarks' ? '#92400E' : THEME.colors.muted}
+                fill={practiceMode === 'bookmarks' ? '#F59E0B' : 'transparent'}
+              />
+              <Text
+                style={[
+                  styles.modeSegmentTitle,
+                  isMobile && styles.modeSegmentTitleMobile,
+                  practiceMode === 'bookmarks' && styles.modeSegmentTitleActiveBookmarks,
+                ]}
+                numberOfLines={1}
+              >
+                🔖 Bookmarks
+              </Text>
+              {bookmarkedIds.length > 0 && (
+                <View style={styles.bookmarkNavBadge}>
+                  <Text style={styles.bookmarkNavBadgeText}>
+                    {bookmarkedIds.length}
+                  </Text>
+                </View>
+              )}
+            </View>
+            <Text style={styles.modeSegmentSub} numberOfLines={1}>Saved for revision</Text>
           </TouchableOpacity>
         </View>
       </View>
@@ -250,11 +312,15 @@ export const BuilderScreen: React.FC = () => {
         ) : practiceMode === 'mixed_mock' ? (
           // Full-Syllabus AIAPGET Mock Test View
           <FullMockTestPanel />
+        ) : practiceMode === 'bookmarks' ? (
+          // Dedicated Bookmarks & Revision Tab
+          <View style={styles.bookmarksTabWrapper}>
+            <BookmarksPanel />
+          </View>
         ) : isTablet ? (
           // Tablet / Desktop: 2-column Grid for Chapter-Wise Practice
           <View style={styles.grid}>
             <View style={styles.leftCol}>
-              <BookmarksPanel />
               <ChapterTree />
             </View>
             <View style={styles.rightCol}>
@@ -265,10 +331,7 @@ export const BuilderScreen: React.FC = () => {
           // Mobile: Tab-driven view for Chapter-Wise Practice
           <View>
             {activeTab === 'tree' ? (
-              <>
-                <BookmarksPanel />
-                <ChapterTree />
-              </>
+              <ChapterTree />
             ) : (
               <BasketSummary />
             )}
@@ -321,26 +384,45 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: '100%',
   },
+  practiceModeContainerMobile: {
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
   practiceModeSegment: {
     flexDirection: 'row',
     backgroundColor: '#F1F5F9',
     borderRadius: 10,
     padding: 3,
     gap: 4,
-    maxWidth: 720,
+    maxWidth: 920,
     alignSelf: 'center',
     width: '100%',
+  },
+  practiceModeSegmentMobile: {
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    gap: 4,
+    maxWidth: '100%',
   },
   modeSegmentBtn: {
     flex: 1,
     paddingVertical: 8,
-    paddingHorizontal: 12,
+    paddingHorizontal: 10,
     borderRadius: 8,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: 'transparent',
     backgroundColor: 'transparent',
+  },
+  modeSegmentBtnMobile: {
+    flex: 0,
+    flexGrow: 0,
+    flexShrink: 0,
+    width: '48.8%',
+    flexBasis: '48.8%',
+    paddingVertical: 7,
+    paddingHorizontal: 6,
   },
   modeSegmentBtnActiveVerified: {
     backgroundColor: '#FFFFFF',
@@ -369,15 +451,30 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 2,
   },
+  modeSegmentBtnActiveBookmarks: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#D97706',
+    shadowColor: '#D97706',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.12,
+    shadowRadius: 3,
+    elevation: 2,
+  },
   modeIconTitleRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
+    gap: 5,
+    maxWidth: '100%',
   },
   modeSegmentTitle: {
     fontSize: 13,
     fontWeight: '700',
     color: THEME.colors.muted,
+    flexShrink: 1,
+  },
+  modeSegmentTitleMobile: {
+    fontSize: 12,
   },
   modeSegmentTitleActiveVerified: {
     color: '#047857',
@@ -388,11 +485,36 @@ const styles = StyleSheet.create({
   modeSegmentTitleActiveGrowth: {
     color: '#B45309',
   },
+  modeSegmentTitleActiveBookmarks: {
+    color: '#92400E',
+  },
+  bookmarkNavBadge: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FCD34D',
+    borderRadius: 999,
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    minWidth: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bookmarkNavBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#78350F',
+    lineHeight: 12,
+  },
   modeSegmentSub: {
     fontSize: 11,
     color: '#64748B',
     marginTop: 2,
     textAlign: 'center',
+  },
+  bookmarksTabWrapper: {
+    maxWidth: 820,
+    width: '100%',
+    alignSelf: 'center',
   },
   tabBar: {
     flexDirection: 'row',
