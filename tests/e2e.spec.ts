@@ -267,12 +267,23 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await page.getByText('Back to App').click();
     await page.getByLabel('Log Out').click();
 
-    // Part B: Log in as Super Admin and verify UPI Guardrail in Approval Modal
+    // Part B: Log in as Super Admin and verify Pending Badge, Top Alert Banner, Sorting & UPI Guardrail
     await loginStaffToAdminConsole(page, SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASS);
 
-    // Open User Directory & Activity tab
+    // Assert red notification badge & top pending banner are immediately visible on login
+    await expect(page.getByText(/🔴 \d+ Pending/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/🔔 Pending Access Requests \(\d+\)/)).toBeVisible();
+
+    // Open User Directory & Activity tab and switch to All Users to verify pending sorting
     await page.getByText(/User Directory & Activity/i).click();
     await expect(page.getByText('All Registered Users')).toBeVisible({ timeout: 15_000 });
+
+    // Pending student Priya Patel must be sorted to the very top of User Directory
+    const firstPendingBadge = page.getByText('🔴 Pending Approval').first();
+    await expect(firstPendingBadge).toBeVisible();
+    await expect(page.getByText(/Priya Patel \(priya\.bams@bams\.com\)/).first()).toBeVisible();
+    await expect(page.getByText(/Paid via GPay UPI Ref 9830021445/).first()).toBeVisible();
+    await expect(page.getByText(/Requested:/).first()).toBeVisible();
 
     // Click Grant / Extend on a student account
     const grantBtn = page.getByText('✓ Grant / Extend').first();
@@ -290,5 +301,37 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     // Enter a UPI ID and verify Confirm becomes enabled
     await upiInput.fill('UPI-E2E-TEST-998877');
     await expect(confirmBtn).toBeEnabled();
+    await page.getByLabel('Close Approval Modal').click();
+
+    // Part C: Locked Student Request Access + FormSubmit Email Alert verification
+    await page.getByText('Back to App').click();
+    await page.getByLabel('Log Out').click();
+
+    let emailPayload: any = null;
+    await page.route('https://formsubmit.co/ajax/dipalichaudhari929@gmail.com', async (route) => {
+      emailPayload = JSON.parse(route.request().postData() || '{}');
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: 'true' }),
+      });
+    });
+
+    await page.getByText('Email / Staff', { exact: true }).click();
+    await page.getByPlaceholder('e.g. admin@bams.com or staff username').fill('sharma.ayur@bams.com');
+    await page.getByPlaceholder('Enter password').fill('student123');
+    await page.getByText('Log In with Email', { exact: true }).click();
+
+    await expect(page.getByText('Account Locked / Subscription Required')).toBeVisible({ timeout: 15_000 });
+    await page.getByPlaceholder(/UPI Ref \/ GPay Transaction ID/i).fill('UTR-E2E-112233');
+    await page.getByText(/Request Access from Admin/i).click();
+
+    await expect(page.getByText('Request sent to Admin!').first()).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Request Sent! Waiting for Admin Approval')).toBeVisible();
+    expect(emailPayload).not.toBeNull();
+    expect(emailPayload._subject).toBe('New BAMS Practice Access Request');
+    expect(emailPayload.Student).toContain('sharma.ayur@bams.com');
+    expect(emailPayload.Payment_Reference).toBe('UTR-E2E-112233');
+    expect(emailPayload.Requested_At).toContain('IST');
   });
 });

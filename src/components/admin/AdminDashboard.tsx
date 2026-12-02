@@ -63,6 +63,7 @@ export const AdminDashboard: React.FC = () => {
   const [approvalModalUser, setApprovalModalUser] = useState<UserRecord | null>(null);
   const [approvalUpiId, setApprovalUpiId] = useState('');
   const [approvalSaving, setApprovalSaving] = useState(false);
+  const [usersError, setUsersError] = useState<string | null>(null);
 
   const isEditor = isQuestionEditor(currentUser);
   const isSuper = isSuperAdmin(currentUser);
@@ -81,13 +82,28 @@ export const AdminDashboard: React.FC = () => {
 
   const loadData = async () => {
     setLoading(true);
+    setUsersError(null);
     try {
       const sTime = await backend.getServerTime();
       setServerTime(sTime);
-      const all = await backend.getAllUsers();
-      setUsers(all);
-    } catch (e) {
+      const [all, pendingRemote] = await Promise.all([
+        backend.getAllUsers(),
+        !isEditor ? backend.getPendingAccessRequests() : Promise.resolve([]),
+      ]);
+
+      // Merge pending requests queried directly from Supabase so none are ever missed
+      const byId = new Map<string, UserRecord>();
+      all.forEach((u) => byId.set(u.id, u));
+      pendingRemote.forEach((p) => {
+        const existing = byId.get(p.id);
+        byId.set(p.id, existing ? { ...existing, ...p } : p);
+      });
+
+      setUsers(Array.from(byId.values()));
+    } catch (e: any) {
+      const msg = e?.message || 'Failed to load user records from Supabase.';
       console.warn('Failed to load admin users:', e);
+      setUsersError(msg);
     } finally {
       setLoading(false);
     }
@@ -98,14 +114,31 @@ export const AdminDashboard: React.FC = () => {
     checkAIKey();
   }, []);
 
-  // Pending access requests
+  const isPendingStatus = (u: UserRecord) =>
+    u.access_status === 'pending' || u.access_status === 'requested';
+
+  const getRequestedAtMs = (u: UserRecord) =>
+    u.access_requested_at ? new Date(u.access_requested_at).getTime() || 0 : 0;
+
+  // Pending access requests sorted newest first
   const pendingUsers = useMemo(() => {
-    return users.filter((u) => u.access_status === 'requested');
+    return users
+      .filter(isPendingStatus)
+      .sort((a, b) => getRequestedAtMs(b) - getRequestedAtMs(a));
   }, [users]);
 
-  // Filtered users by query & pending tab
+  // Filtered users by query & pending tab, always sorting pending requests to the very top
   const filteredUsers = useMemo(() => {
-    let list = userFilter === 'pending' ? pendingUsers : users;
+    let list = userFilter === 'pending' ? [...pendingUsers] : [...users];
+    if (userFilter !== 'pending') {
+      list.sort((a, b) => {
+        const aPend = isPendingStatus(a) ? 1 : 0;
+        const bPend = isPendingStatus(b) ? 1 : 0;
+        if (aPend !== bPend) return bPend - aPend;
+        if (aPend && bPend) return getRequestedAtMs(b) - getRequestedAtMs(a);
+        return 0;
+      });
+    }
     const q = query.trim().toLowerCase();
     if (!q) return list;
     return list.filter(
@@ -113,6 +146,7 @@ export const AdminDashboard: React.FC = () => {
         u.email.toLowerCase().includes(q) ||
         (u.name && u.name.toLowerCase().includes(q)) ||
         (u.phone && u.phone.includes(q)) ||
+        (u.payment_note && u.payment_note.toLowerCase().includes(q)) ||
         (u.access_request_note && u.access_request_note.toLowerCase().includes(q))
     );
   }, [users, pendingUsers, userFilter, query]);
@@ -351,12 +385,79 @@ export const AdminDashboard: React.FC = () => {
             </Text>
             {pendingUsers.length > 0 && (
               <View style={styles.pendingTabBadge}>
-                <Text style={styles.pendingTabBadgeText} numberOfLines={1}>🔔 {pendingUsers.length}</Text>
+                <Text style={styles.pendingTabBadgeText} numberOfLines={1}>
+                  🔴 {pendingUsers.length} Pending
+                </Text>
               </View>
             )}
           </TouchableOpacity>
         )}
       </ScrollView>
+
+      {/* Super Admin Live Pending Access Requests Banner + Sync Error Alert */}
+      {!isEditor && (usersError || pendingUsers.length > 0) && (
+        <View style={styles.topAlertsWrapper}>
+          {usersError ? (
+            <View style={styles.usersErrorBanner}>
+              <Text style={styles.usersErrorText}>⚠️ {usersError}</Text>
+            </View>
+          ) : null}
+
+          {pendingUsers.length > 0 && (
+            <View style={styles.pendingTopBanner}>
+              <View style={styles.pendingTopBannerHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1, minWidth: 180 }}>
+                  <Bell size={16} color="#B91C1C" />
+                  <Text style={styles.pendingTopBannerTitle}>
+                    🔔 Pending Access Requests ({pendingUsers.length})
+                  </Text>
+                </View>
+
+                {activeTab !== 'users' || userFilter !== 'pending' ? (
+                  <TouchableOpacity
+                    style={styles.pendingTopBannerBtn}
+                    onPress={() => {
+                      setActiveTab('users');
+                      setUserFilter('pending');
+                    }}
+                    activeOpacity={0.8}
+                  >
+                    <Text style={styles.pendingTopBannerBtnText}>Review & Approve →</Text>
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+
+              <View style={styles.pendingTopBannerList}>
+                {pendingUsers.slice(0, 3).map((pu) => {
+                  const refNote = pu.payment_note || pu.access_request_note || 'None provided';
+                  const reqTime = pu.access_requested_at
+                    ? `${formatDate(pu.access_requested_at)} ${formatTime(pu.access_requested_at)}`
+                    : 'Just now';
+                  return (
+                    <TouchableOpacity
+                      key={pu.id}
+                      style={styles.pendingTopBannerItem}
+                      onPress={() => {
+                        setActiveTab('users');
+                        setUserFilter('pending');
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={styles.pendingTopItemStudent} numberOfLines={2}>
+                        <Text style={{ fontWeight: '700' }}>{pu.name || 'Student'}</Text> ({pu.email}
+                        {pu.phone ? ` • +91 ${pu.phone}` : ''})
+                      </Text>
+                      <Text style={styles.pendingTopItemMeta} numberOfLines={2}>
+                        UPI/Ref: <Text style={{ fontWeight: '700' }}>{refNote}</Text> • Requested: {reqTime}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+        </View>
+      )}
 
       <ScrollView style={styles.mainScroll} contentContainerStyle={styles.scrollContent}>
         {activeTab === 'cms' ? (
@@ -531,11 +632,11 @@ export const AdminDashboard: React.FC = () => {
                                       Active until {formatDate(user.subscription_expires_at)}
                                     </Text>
                                   </View>
-                                ) : user.access_status === 'requested' ? (
+                                ) : isPendingStatus(user) ? (
                                   <View style={styles.badgeSubRequested}>
-                                    <Bell size={10} color="#C2410C" />
+                                    <Bell size={10} color="#B91C1C" />
                                     <Text style={styles.badgeSubRequestedText}>
-                                      🔔 Requested
+                                      🔴 Pending Approval
                                     </Text>
                                   </View>
                                 ) : access.status === 'trial' ? (
@@ -592,16 +693,20 @@ export const AdminDashboard: React.FC = () => {
                       </TouchableOpacity>
 
                       {/* Payment Reference / Request Note Box */}
-                      {user.access_request_note ? (
+                      {isPendingStatus(user) || user.payment_note || user.access_request_note ? (
                         <View style={styles.noteCard}>
-                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 2 }}>
+                          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, marginBottom: 2 }}>
                             <Bell size={12} color="#C2410C" />
-                            <Text style={styles.noteCardLabel}>Payment Reference / Student Note:</Text>
+                            <Text style={styles.noteCardLabel}>Payment Reference / UPI Note:</Text>
                             {user.access_requested_at && (
-                              <Text style={styles.noteCardTime}>({formatDate(user.access_requested_at)} {formatTime(user.access_requested_at)})</Text>
+                              <Text style={styles.noteCardTime}>
+                                Requested: {formatDate(user.access_requested_at)} {formatTime(user.access_requested_at)}
+                              </Text>
                             )}
                           </View>
-                          <Text style={styles.noteCardContent}>"{user.access_request_note}"</Text>
+                          <Text style={styles.noteCardContent}>
+                            "{user.payment_note || user.access_request_note || 'None provided'}"
+                          </Text>
                         </View>
                       ) : null}
 
@@ -758,9 +863,9 @@ export const AdminDashboard: React.FC = () => {
                       {selectedDurations[approvalModalUser.id] || 1} Month(s)
                     </Text>
                   </Text>
-                  {approvalModalUser.access_request_note ? (
+                  {(approvalModalUser.payment_note || approvalModalUser.access_request_note) ? (
                     <Text style={styles.approvalStudentNote}>
-                      Student Note: "{approvalModalUser.access_request_note}"
+                      Student Note: "{approvalModalUser.payment_note || approvalModalUser.access_request_note}"
                     </Text>
                   ) : null}
                 </View>
@@ -1294,18 +1399,93 @@ const styles = StyleSheet.create({
     fontWeight: '600',
   },
   pendingTabBadge: {
-    backgroundColor: '#FEE2E2',
+    backgroundColor: '#DC2626',
     borderWidth: 1,
-    borderColor: '#FECACA',
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    borderRadius: 10,
+    borderColor: '#B91C1C',
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 12,
     marginLeft: 4,
   },
   pendingTabBadgeText: {
     fontSize: 10.5,
     fontWeight: '700',
-    color: '#DC2626',
+    color: '#FFFFFF',
+  },
+  topAlertsWrapper: {
+    width: '100%',
+    maxWidth: 1000,
+    alignSelf: 'center',
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    gap: 8,
+  },
+  usersErrorBanner: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    width: '100%',
+  },
+  usersErrorText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#B91C1C',
+  },
+  pendingTopBanner: {
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1.5,
+    borderColor: '#FCA5A5',
+    borderRadius: 10,
+    padding: 12,
+    width: '100%',
+    gap: 8,
+  },
+  pendingTopBannerHeader: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 8,
+  },
+  pendingTopBannerTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#991B1B',
+    flexShrink: 1,
+  },
+  pendingTopBannerBtn: {
+    backgroundColor: '#DC2626',
+    paddingVertical: 6,
+    paddingHorizontal: 12,
+    borderRadius: 6,
+  },
+  pendingTopBannerBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  pendingTopBannerList: {
+    gap: 6,
+  },
+  pendingTopBannerItem: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 10,
+    gap: 2,
+  },
+  pendingTopItemStudent: {
+    fontSize: 12,
+    color: '#111827',
+  },
+  pendingTopItemMeta: {
+    fontSize: 11.5,
+    color: '#9A3412',
   },
   userFilterRow: {
     flexDirection: 'row',

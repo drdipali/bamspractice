@@ -30,19 +30,35 @@ export const SubscriptionLockScreen: React.FC = () => {
   const [submitting, setSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [statusMessage, setStatusMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
+  const [toast, setToast] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
-  const isRequested = currentUser?.access_status === 'requested';
+  const showToast = (type: 'success' | 'error', text: string) => {
+    setToast({ type, text });
+    setTimeout(() => {
+      setToast((prev) => (prev?.text === text ? null : prev));
+    }, 5000);
+  };
+
+  const isRequested =
+    currentUser?.access_status === 'pending' || currentUser?.access_status === 'requested';
+  const savedPaymentNote = currentUser?.payment_note || currentUser?.access_request_note;
 
   const handleRequestAccess = async () => {
     if (!currentUser) return;
     setSubmitting(true);
     setStatusMessage('');
+    setErrorMessage('');
     try {
       const updated = await backend.requestStudentAccess(currentUser.id, note);
       setCurrentUser(updated);
-      setStatusMessage('Request submitted successfully! Waiting for Admin approval.');
+      const okMsg = 'Request sent to Admin!';
+      setStatusMessage(okMsg);
+      showToast('success', okMsg);
     } catch (err: any) {
-      setStatusMessage(err.message || 'Failed to submit request. Please try again.');
+      const errMsg = err?.message || 'Failed to save access request. Please try again.';
+      setErrorMessage(errMsg);
+      showToast('error', errMsg);
     } finally {
       setSubmitting(false);
     }
@@ -52,20 +68,25 @@ export const SubscriptionLockScreen: React.FC = () => {
     if (!currentUser) return;
     setRefreshing(true);
     setStatusMessage('');
+    setErrorMessage('');
     try {
       const updated = await backend.refreshUserProfile(currentUser.id);
       setCurrentUser(updated);
       const serverTime = await backend.getServerTime();
       const access = backend.checkStudentAccess(updated, serverTime);
       if (access.hasAccess) {
-        setStatusMessage('✓ Your subscription is active! Unlocking practice builder...');
-      } else if (updated.access_status === 'requested') {
+        const msg = '✓ Your subscription is active! Unlocking practice builder...';
+        setStatusMessage(msg);
+        showToast('success', msg);
+      } else if (updated.access_status === 'pending' || updated.access_status === 'requested') {
         setStatusMessage('Your request is still pending Super Admin approval. Please check back shortly.');
       } else {
         setStatusMessage('Account is locked. Please request access below.');
       }
     } catch (err: any) {
-      setStatusMessage('Failed to refresh status. Please check your internet connection.');
+      const errMsg = err?.message || 'Failed to refresh status. Please check your internet connection.';
+      setErrorMessage(errMsg);
+      showToast('error', errMsg);
     } finally {
       setRefreshing(false);
     }
@@ -76,6 +97,23 @@ export const SubscriptionLockScreen: React.FC = () => {
       style={styles.container}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
     >
+      {/* Floating Toast Alert */}
+      {toast ? (
+        <View
+          style={[
+            styles.floatingToast,
+            toast.type === 'error' ? styles.floatingToastError : styles.floatingToastSuccess,
+          ]}
+        >
+          {toast.type === 'error' ? (
+            <ShieldAlert size={16} color="#FFFFFF" />
+          ) : (
+            <CheckCircle2 size={16} color="#FFFFFF" />
+          )}
+          <Text style={styles.floatingToastText}>{toast.text}</Text>
+        </View>
+      ) : null}
+
       <ScrollView contentContainerStyle={styles.scrollContent} keyboardShouldPersistTaps="handled">
         {/* Brand Lock Card */}
         <View style={styles.card}>
@@ -96,7 +134,15 @@ export const SubscriptionLockScreen: React.FC = () => {
             ) : null}
           </View>
 
-          {/* Status Message Banner */}
+          {/* Error Banner (No Silent Failures) */}
+          {errorMessage ? (
+            <View style={styles.errorBanner}>
+              <ShieldAlert size={16} color="#DC2626" />
+              <Text style={styles.errorBannerText}>{errorMessage}</Text>
+            </View>
+          ) : null}
+
+          {/* Success / Status Message Banner */}
           {statusMessage ? (
             <View style={styles.statusBanner}>
               <Text style={styles.statusBannerText}>{statusMessage}</Text>
@@ -113,10 +159,10 @@ export const SubscriptionLockScreen: React.FC = () => {
               <Text style={styles.pendingDesc}>
                 Your access request has been sent to the Super Admin. Once approved, your account will unlock automatically.
               </Text>
-              {currentUser?.access_request_note ? (
+              {savedPaymentNote ? (
                 <View style={styles.noteReviewBox}>
                   <Text style={styles.noteReviewLabel}>Your Payment Reference / Note:</Text>
-                  <Text style={styles.noteReviewText}>{currentUser.access_request_note}</Text>
+                  <Text style={styles.noteReviewText}>{savedPaymentNote}</Text>
                 </View>
               ) : null}
 
@@ -151,13 +197,16 @@ export const SubscriptionLockScreen: React.FC = () => {
               </View>
 
               <TouchableOpacity
-                style={styles.btnRequest}
+                style={[styles.btnRequest, submitting && { opacity: 0.75 }]}
                 onPress={handleRequestAccess}
                 disabled={submitting}
                 activeOpacity={0.8}
               >
                 {submitting ? (
-                  <ActivityIndicator size="small" color="#FFFFFF" />
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                    <Text style={styles.btnRequestText}>Submitting request...</Text>
+                  </View>
                 ) : (
                   <>
                     <Send size={16} color="#FFFFFF" style={{ marginRight: 8 }} />
@@ -246,6 +295,8 @@ const styles = StyleSheet.create({
   },
   userInfoBadge: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#F3F4F6',
     borderRadius: 20,
@@ -253,6 +304,56 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     marginBottom: 16,
     gap: 6,
+    maxWidth: '100%',
+  },
+  floatingToast: {
+    position: 'fixed' as any,
+    top: 16,
+    alignSelf: 'center',
+    zIndex: 9999,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 16,
+    borderRadius: 10,
+    maxWidth: '90%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 6,
+  },
+  floatingToastSuccess: {
+    backgroundColor: '#15803D',
+  },
+  floatingToastError: {
+    backgroundColor: '#DC2626',
+  },
+  floatingToastText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+    flexShrink: 1,
+  },
+  errorBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FCA5A5',
+    borderRadius: 8,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    marginBottom: 14,
+    width: '100%',
+  },
+  errorBannerText: {
+    flex: 1,
+    fontSize: 12.5,
+    color: '#B91C1C',
+    fontWeight: '600',
   },
   userEmailText: {
     fontSize: 12,
@@ -330,6 +431,8 @@ const styles = StyleSheet.create({
   },
   pendingHeader: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
     alignItems: 'center',
     gap: 8,
     marginBottom: 8,

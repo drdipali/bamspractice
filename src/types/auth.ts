@@ -29,10 +29,12 @@ export interface UserRecord {
   trialStartsAt?: string;
   subscription_expires_at?: string | null;
   subscriptionExpiresAt?: string | null;
-  access_status?: 'trial' | 'active' | 'requested' | 'locked';
-  accessStatus?: 'trial' | 'active' | 'requested' | 'locked';
+  access_status?: 'trial' | 'active' | 'pending' | 'requested' | 'locked';
+  accessStatus?: 'trial' | 'active' | 'pending' | 'requested' | 'locked';
   access_requested_at?: string | null;
   accessRequestedAt?: string | null;
+  payment_note?: string | null;
+  paymentNote?: string | null;
   access_request_note?: string | null;
   accessRequestNote?: string | null;
 }

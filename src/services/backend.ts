@@ -210,8 +210,9 @@ const SEED_USERS: UserRecord[] = [
     quizCount: 12,
     quizzes: [],
     trial_starts_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(),
-    access_status: 'requested',
+    access_status: 'pending',
     access_requested_at: new Date(Date.now() - 4 * 60 * 60 * 1000).toISOString(),
+    payment_note: 'Paid via GPay UPI Ref 9830021445',
     access_request_note: 'Paid via GPay UPI Ref 9830021445',
   },
   {
@@ -1244,9 +1245,101 @@ class BackendService {
     }
   }
 
+  private mapRemoteUserRow(row: any, existing?: UserRecord): UserRecord {
+    const resolvedNote = row.payment_note ?? row.access_request_note ?? existing?.payment_note ?? existing?.access_request_note ?? null;
+    const rawStatus = row.access_status || existing?.access_status || 'trial';
+    const normalizedStatus = rawStatus === 'requested' ? 'pending' : rawStatus;
+    return {
+      ...(existing || {}),
+      id: row.id || existing?.id || `usr_${Date.now()}`,
+      email: row.email || existing?.email || '',
+      phone: row.phone ?? existing?.phone,
+      name: row.name ?? existing?.name,
+      username: row.username ?? existing?.username,
+      role: row.role || existing?.role || 'student',
+      createdAt: row.created_at || row.createdAt || existing?.createdAt || new Date().toISOString(),
+      lastActive: row.last_active || row.lastActive || existing?.lastActive || new Date().toISOString(),
+      quizCount: existing?.quizCount ?? 0,
+      quizzes: existing?.quizzes ?? [],
+      trial_starts_at: row.trial_starts_at ?? existing?.trial_starts_at,
+      subscription_expires_at: row.subscription_expires_at ?? existing?.subscription_expires_at ?? null,
+      access_status: normalizedStatus as UserRecord['access_status'],
+      access_requested_at: row.access_requested_at ?? existing?.access_requested_at ?? null,
+      payment_note: resolvedNote,
+      access_request_note: resolvedNote,
+    };
+  }
+
   async getAllUsers(): Promise<UserRecord[]> {
     await this.initialize();
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { data, error } = await client
+        .from('users')
+        .select('*')
+        .order('access_requested_at', { ascending: false, nullsFirst: false });
+
+      if (error) {
+        throw new Error(`Failed to fetch users from Supabase: ${error.message}`);
+      }
+
+      if (data) {
+        const byId = new Map<string, UserRecord>();
+        const byEmail = new Map<string, UserRecord>();
+        this.users.forEach((u) => {
+          byId.set(u.id, u);
+          if (u.email) byEmail.set(u.email.toLowerCase(), u);
+        });
+
+        const mergedRemote = data.map((row: any) => {
+          const existing = byId.get(row.id) || (row.email ? byEmail.get(String(row.email).toLowerCase()) : undefined);
+          return this.mapRemoteUserRow(row, existing);
+        });
+
+        const seenIds = new Set(mergedRemote.map((u) => u.id));
+        const seenEmails = new Set(mergedRemote.map((u) => u.email.toLowerCase()));
+        const localOnly = this.users.filter(
+          (u) => !seenIds.has(u.id) && !seenEmails.has(u.email.toLowerCase())
+        );
+
+        this.users = [...mergedRemote, ...localOnly];
+        await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
+      }
+    }
+
     return [...this.users];
+  }
+
+  /**
+   * Queries Supabase directly for all users awaiting Super Admin approval (access_status = 'pending' or legacy 'requested')
+   */
+  async getPendingAccessRequests(): Promise<UserRecord[]> {
+    await this.initialize();
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { data, error } = await client
+        .from('users')
+        .select('*')
+        .in('access_status', ['pending', 'requested'])
+        .order('access_requested_at', { ascending: false, nullsFirst: false });
+
+      if (error) {
+        throw new Error(`Failed to query pending access requests: ${error.message}`);
+      }
+
+      const byId = new Map(this.users.map((u) => [u.id, u]));
+      return (data || []).map((row: any) => this.mapRemoteUserRow(row, byId.get(row.id)));
+    }
+
+    return this.users
+      .filter((u) => u.access_status === 'pending' || u.access_status === 'requested')
+      .sort((a, b) => {
+        const ta = a.access_requested_at ? new Date(a.access_requested_at).getTime() : 0;
+        const tb = b.access_requested_at ? new Date(b.access_requested_at).getTime() : 0;
+        return tb - ta;
+      });
   }
 
   /**
@@ -1288,7 +1381,7 @@ class BackendService {
    */
   checkStudentAccess(user: UserRecord | null, serverTimeMs?: number): {
     hasAccess: boolean;
-    status: 'trial' | 'active' | 'requested' | 'locked';
+    status: 'trial' | 'active' | 'pending' | 'requested' | 'locked';
     remainingMs: number;
     trialEndsAt?: string;
     expiresAt?: string;
@@ -1329,7 +1422,7 @@ class BackendService {
         hasAccess: false,
         status: 'locked',
         remainingMs: 0,
-        note: user.access_request_note || undefined,
+        note: user.payment_note || user.access_request_note || undefined,
       };
     }
 
@@ -1348,12 +1441,12 @@ class BackendService {
     }
 
     // 4. Trial expired and student submitted access request
-    if (user.access_status === 'requested') {
+    if (user.access_status === 'pending' || user.access_status === 'requested') {
       return {
         hasAccess: false,
-        status: 'requested',
+        status: 'pending',
         remainingMs: 0,
-        note: user.access_request_note || undefined,
+        note: user.payment_note || user.access_request_note || undefined,
       };
     }
 
@@ -1366,7 +1459,9 @@ class BackendService {
   }
 
   /**
-   * Student sends "Request Access from Admin" with optional UPI / payment note
+   * Student sends "Request Access from Admin" with optional UPI / payment note.
+   * Persists to Supabase first (throwing visibly on any RLS/network rejection),
+   * then updates local cache and triggers non-blocking FormSubmit email alert.
    */
   async requestStudentAccess(userId: string, note?: string): Promise<UserRecord> {
     await this.initialize();
@@ -1374,34 +1469,103 @@ class BackendService {
     if (!user) throw new Error('Student account not found.');
 
     const nowIso = new Date().toISOString();
-    user.access_status = 'requested';
+    const cleanNote = note && note.trim() ? note.trim() : null;
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const updateFields = {
+        access_status: 'pending',
+        access_requested_at: nowIso,
+        payment_note: cleanNote,
+        access_request_note: cleanNote,
+        last_active: nowIso,
+      };
+
+      const { data: updatedRows, error: updateErr } = await client
+        .from('users')
+        .update(updateFields)
+        .eq('id', user.id)
+        .select();
+
+      if (updateErr) {
+        throw new Error(`Supabase rejected your access request: ${updateErr.message}`);
+      }
+
+      if (!updatedRows || updatedRows.length === 0) {
+        // Row may not yet exist in remote users (e.g. legacy/seeded student) -> upsert cleanly
+        const { data: upsertedRows, error: upsertErr } = await client
+          .from('users')
+          .upsert(
+            {
+              id: user.id,
+              email: user.email,
+              phone: user.phone || null,
+              name: user.name || null,
+              role: user.role || 'student',
+              trial_starts_at: user.trial_starts_at || user.createdAt || nowIso,
+              created_at: user.createdAt || nowIso,
+              ...updateFields,
+            },
+            { onConflict: 'id' }
+          )
+          .select();
+
+        if (upsertErr) {
+          throw new Error(`Supabase rejected saving your access request: ${upsertErr.message}`);
+        }
+        if (!upsertedRows || upsertedRows.length === 0) {
+          throw new Error(
+            'Access request could not be saved in Supabase (blocked by RLS policy or missing user row).'
+          );
+        }
+      }
+    }
+
+    // Confirmed saved -> commit to local memory & AsyncStorage
+    user.access_status = 'pending';
     user.access_requested_at = nowIso;
-    user.access_request_note = note ? note.trim() : null;
+    user.payment_note = cleanNote;
+    user.access_request_note = cleanNote;
 
     if (this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
       this.currentUser = { ...user };
       await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(this.currentUser)).catch(() => {});
     }
-
     await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
 
-    if (isRemoteSupabaseConfigured()) {
-      try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        await client
-          .from('users')
-          .update({
-            access_status: 'requested',
-            access_requested_at: nowIso,
-            access_request_note: note ? note.trim() : null,
-          })
-          .eq('id', user.id);
-      } catch (e) {
-        console.warn('[Backend] Supabase request access update notice:', e);
-      }
+    // Non-blocking background email alert to Admin via FormSubmit
+    try {
+      const requestedAtIst = `${new Date(nowIso).toLocaleString('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        dateStyle: 'medium',
+        timeStyle: 'short',
+      })} IST`;
+      const studentIdentity = [
+        user.name?.trim(),
+        user.email,
+        user.phone ? `+91 ${user.phone}` : null,
+      ]
+        .filter(Boolean)
+        .join(' • ');
+
+      await fetch('https://formsubmit.co/ajax/dipalichaudhari929@gmail.com', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          _subject: 'New BAMS Practice Access Request',
+          Student: studentIdentity || user.id,
+          Payment_Reference: cleanNote || 'None provided',
+          Requested_At: requestedAtIst,
+        }),
+      });
+    } catch (emailErr) {
+      console.warn('[Backend] Admin email alert failed (non-blocking):', emailErr);
     }
 
-    return user;
+    return { ...user };
   }
 
   /**
@@ -1427,13 +1591,46 @@ class BackendService {
     expiryDate.setMonth(expiryDate.getMonth() + months);
     const expiryIso = expiryDate.toISOString();
 
+    const cleanUpi = upiReference ? upiReference.trim() : '';
+    const updatedNote = cleanUpi
+      ? (user.payment_note || user.access_request_note)
+        ? `${user.payment_note || user.access_request_note} | Admin Verified UPI: ${cleanUpi}`
+        : `Admin Verified UPI: ${cleanUpi}`
+      : (user.payment_note ?? user.access_request_note ?? null);
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const updatePayload: Record<string, any> = {
+        subscription_expires_at: expiryIso,
+        access_status: 'active',
+      };
+      if (cleanUpi) {
+        updatePayload.payment_note = updatedNote;
+        updatePayload.access_request_note = updatedNote;
+      }
+      const { error } = await client
+        .from('users')
+        .upsert(
+          {
+            id: user.id,
+            email: user.email,
+            phone: user.phone || null,
+            name: user.name || null,
+            role: user.role || 'student',
+            ...updatePayload,
+          },
+          { onConflict: 'id' }
+        );
+      if (error) {
+        throw new Error(`Failed to save subscription approval in Supabase: ${error.message}`);
+      }
+    }
+
     user.subscription_expires_at = expiryIso;
     user.access_status = 'active';
-    const cleanUpi = upiReference ? upiReference.trim() : '';
     if (cleanUpi) {
-      user.access_request_note = user.access_request_note
-        ? `${user.access_request_note} | Admin Verified UPI: ${cleanUpi}`
-        : `Admin Verified UPI: ${cleanUpi}`;
+      user.payment_note = updatedNote;
+      user.access_request_note = updatedNote;
     }
 
     if (this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
@@ -1442,25 +1639,6 @@ class BackendService {
     }
 
     await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
-
-    if (isRemoteSupabaseConfigured()) {
-      try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        const updatePayload: Record<string, any> = {
-          subscription_expires_at: expiryIso,
-          access_status: 'active',
-        };
-        if (cleanUpi) {
-          updatePayload.access_request_note = user.access_request_note;
-        }
-        await client
-          .from('users')
-          .update(updatePayload)
-          .eq('id', user.id);
-      } catch (e) {
-        console.warn('[Backend] Supabase grant subscription notice:', e);
-      }
-    }
 
     return user;
   }
@@ -1473,6 +1651,27 @@ class BackendService {
     const user = this.users.find((u) => u.id === userId || u.email === userId);
     if (!user) throw new Error('User not found.');
 
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { error } = await client
+        .from('users')
+        .upsert(
+          {
+            id: user.id,
+            email: user.email,
+            phone: user.phone || null,
+            name: user.name || null,
+            role: user.role || 'student',
+            subscription_expires_at: null,
+            access_status: 'locked',
+          },
+          { onConflict: 'id' }
+        );
+      if (error) {
+        throw new Error(`Failed to lock account in Supabase: ${error.message}`);
+      }
+    }
+
     user.subscription_expires_at = null;
     user.access_status = 'locked';
 
@@ -1482,21 +1681,6 @@ class BackendService {
     }
 
     await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
-
-    if (isRemoteSupabaseConfigured()) {
-      try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        await client
-          .from('users')
-          .update({
-            subscription_expires_at: null,
-            access_status: 'locked',
-          })
-          .eq('id', user.id);
-      } catch (e) {
-        console.warn('[Backend] Supabase revoke access notice:', e);
-      }
-    }
 
     return user;
   }
@@ -1509,25 +1693,23 @@ class BackendService {
     let user = this.users.find((u) => u.id === userId || u.email === userId);
 
     if (isRemoteSupabaseConfigured()) {
-      try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        const { data, error } = await client
-          .from('users')
-          .select('*')
-          .or(`id.eq.${userId},email.eq.${userId}`)
-          .maybeSingle();
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { data, error } = await client
+        .from('users')
+        .select('*')
+        .or(`id.eq.${userId},email.eq.${userId}`)
+        .maybeSingle();
 
-        if (!error && data) {
-          if (user) {
-            user.subscription_expires_at = data.subscription_expires_at;
-            user.access_status = data.access_status;
-            user.trial_starts_at = data.trial_starts_at || user.trial_starts_at;
-            user.access_requested_at = data.access_requested_at;
-            user.access_request_note = data.access_request_note;
-          }
-        }
-      } catch (e) {
-        // Fallback
+      if (error) {
+        throw new Error(`Failed to refresh status from Supabase: ${error.message}`);
+      }
+
+      if (data) {
+        user = this.mapRemoteUserRow(data, user);
+        const idx = this.users.findIndex((u) => u.id === user!.id || u.email === user!.email);
+        if (idx >= 0) this.users[idx] = user;
+        else this.users.unshift(user);
+        await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
       }
     }
 
