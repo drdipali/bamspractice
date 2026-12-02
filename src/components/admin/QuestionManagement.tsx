@@ -2319,21 +2319,23 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
             <Text style={styles.btnGhostText}>Sync Cloud</Text>
           </TouchableOpacity>
 
-          {/* AI Settings */}
-          <TouchableOpacity
-            style={styles.btnGhost}
-            onPress={() => {
-              if (onOpenAISettings) onOpenAISettings();
-              else setInternalAISettingsOpen(true);
-            }}
-            activeOpacity={0.7}
-          >
-            <Sparkles size={14} color="#D97706" />
-            <Text style={styles.btnGhostText}>AI Settings</Text>
-          </TouchableOpacity>
+          {/* AI Settings (Super Admin Only) */}
+          {!isEditor && (
+            <TouchableOpacity
+              style={styles.btnGhost}
+              onPress={() => {
+                if (onOpenAISettings) onOpenAISettings();
+                else setInternalAISettingsOpen(true);
+              }}
+              activeOpacity={0.7}
+            >
+              <Sparkles size={14} color="#D97706" />
+              <Text style={styles.btnGhostText}>AI Settings</Text>
+            </TouchableOpacity>
+          )}
 
-          {/* Purge All Questions (Danger) */}
-          {questions.length > 0 && (
+          {/* Purge All Questions (Danger — Super Admin Only) */}
+          {!isEditor && questions.length > 0 && (
             <TouchableOpacity
               style={styles.btnPurgeAll}
               onPress={handlePurgeAllQuestions}
@@ -4179,23 +4181,25 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                 )}
               </TouchableOpacity>
 
-              <TouchableOpacity
-                style={[styles.btnDeleteBroken, isDeletingBroken && { opacity: 0.7 }]}
-                onPress={handleDeleteAllBrokenRows}
-                disabled={isDeletingBroken || isRepairingBroken}
-                activeOpacity={0.8}
-              >
-                {isDeletingBroken ? (
-                  <ActivityIndicator size="small" color="#FFF" />
-                ) : (
-                  <>
-                    <Trash2 size={13} color="#FFF" />
-                    <Text style={styles.btnDeleteBrokenText}>
-                      Delete Flagged Broken Rows ({brokenQuestions.length})
-                    </Text>
-                  </>
-                )}
-              </TouchableOpacity>
+              {!isEditor && (
+                <TouchableOpacity
+                  style={[styles.btnDeleteBroken, isDeletingBroken && { opacity: 0.7 }]}
+                  onPress={handleDeleteAllBrokenRows}
+                  disabled={isDeletingBroken || isRepairingBroken}
+                  activeOpacity={0.8}
+                >
+                  {isDeletingBroken ? (
+                    <ActivityIndicator size="small" color="#FFF" />
+                  ) : (
+                    <>
+                      <Trash2 size={13} color="#FFF" />
+                      <Text style={styles.btnDeleteBrokenText}>
+                        Delete Flagged Broken Rows ({brokenQuestions.length})
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
             </View>
           </View>
         )}

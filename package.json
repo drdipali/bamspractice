@@ -10,7 +10,9 @@
     "build": "npm run build:web",
     "build:web": "npx ts-node scripts/build-questions-json.ts && expo export --platform web && node scripts/prepare-gh-pages.js",
     "predeploy": "npm run build:web",
-    "deploy": "gh-pages -d dist -t"
+    "deploy": "gh-pages -d dist -t",
+    "test:e2e": "playwright test",
+    "test:e2e:ui": "playwright test --ui"
   },
   "dependencies": {
     "@expo/metro-runtime": "~4.0.1",
@@ -31,6 +33,7 @@
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
+    "@playwright/test": "^1.65.2",
     "@types/react": "~18.3.12",
     "gh-pages": "^6.3.0",
     "typescript": "^5.3.3"

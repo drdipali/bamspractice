@@ -1407,7 +1407,7 @@ class BackendService {
   /**
    * Super Admin grants or extends 1–12 months subscription to a student
    */
-  async grantSubscription(userId: string, months: number): Promise<UserRecord> {
+  async grantSubscription(userId: string, months: number, upiReference?: string): Promise<UserRecord> {
     await this.initialize();
     const user = this.users.find((u) => u.id === userId || u.email === userId);
     if (!user) throw new Error('User not found.');
@@ -1429,6 +1429,12 @@ class BackendService {
 
     user.subscription_expires_at = expiryIso;
     user.access_status = 'active';
+    const cleanUpi = upiReference ? upiReference.trim() : '';
+    if (cleanUpi) {
+      user.access_request_note = user.access_request_note
+        ? `${user.access_request_note} | Admin Verified UPI: ${cleanUpi}`
+        : `Admin Verified UPI: ${cleanUpi}`;
+    }
 
     if (this.currentUser && (this.currentUser.id === user.id || this.currentUser.email === user.email)) {
       this.currentUser = { ...user };
@@ -1440,12 +1446,16 @@ class BackendService {
     if (isRemoteSupabaseConfigured()) {
       try {
         const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const updatePayload: Record<string, any> = {
+          subscription_expires_at: expiryIso,
+          access_status: 'active',
+        };
+        if (cleanUpi) {
+          updatePayload.access_request_note = user.access_request_note;
+        }
         await client
           .from('users')
-          .update({
-            subscription_expires_at: expiryIso,
-            access_status: 'active',
-          })
+          .update(updatePayload)
           .eq('id', user.id);
       } catch (e) {
         console.warn('[Backend] Supabase grant subscription notice:', e);

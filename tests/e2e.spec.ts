@@ -1,0 +1,239 @@
+import { test, expect, Page } from '@playwright/test';
+
+const TEST_STUDENT_PHONE = '9999990001';
+const TEST_STUDENT_EMAIL = 'e2e.student.9999990001@bams.com';
+const TEST_STUDENT_PASS = 'student123';
+
+const EDITOR_USERNAME = 'editor';
+const EDITOR_PASSCODE = 'editor123';
+
+const SUPER_ADMIN_EMAIL = 'admin@bams.com';
+const SUPER_ADMIN_PASS = 'iamthebest@999';
+
+async function loginAsTestStudent(page: Page) {
+  await page.goto('/');
+
+  // If already logged in from previous state in context, wait for builder
+  const mobileInput = page.getByPlaceholder('10-digit mobile number');
+  await expect(mobileInput).toBeVisible({ timeout: 20_000 });
+
+  await mobileInput.fill(TEST_STUDENT_PHONE);
+  await page.getByPlaceholder('Enter password').fill(TEST_STUDENT_PASS);
+  await page.getByText('Log In with Mobile').click();
+
+  // Check if builder loads or if account doesn't exist yet -> Sign Up
+  const chooseChapters = page.getByText('Choose chapters');
+  const noAccountErr = page.getByText(/No account found/i);
+
+  const outcome = await Promise.race([
+    chooseChapters.waitFor({ state: 'visible', timeout: 10_000 }).then(() => 'logged_in'),
+    noAccountErr.waitFor({ state: 'visible', timeout: 10_000 }).then(() => 'need_signup'),
+  ]);
+
+  if (outcome === 'need_signup') {
+    await page.getByText('Sign Up', { exact: true }).click();
+    await page.getByPlaceholder('10-digit mobile number').fill(TEST_STUDENT_PHONE);
+    await page.getByPlaceholder('e.g. student@bams.com').fill(TEST_STUDENT_EMAIL);
+    await page.getByPlaceholder('Enter password').fill(TEST_STUDENT_PASS);
+    await page.getByText('Create Student Account', { exact: true }).click();
+  }
+
+  await expect(chooseChapters).toBeVisible({ timeout: 20_000 });
+}
+
+async function loginStaffToAdminConsole(page: Page, identifier: string, password: string) {
+  await page.goto('/');
+  await page.getByText('Email / Staff', { exact: true }).click();
+  await page.getByPlaceholder('e.g. admin@bams.com or staff username').fill(identifier);
+  await page.getByPlaceholder('Enter password').fill(password);
+  await page.getByText('Log In with Email', { exact: true }).click();
+  await expect(page.getByText('BAMS Cloud Admin Console')).toBeVisible({ timeout: 20_000 });
+}
+
+test.describe('BAMS Practice Builder E2E Suite', () => {
+  test('Test 1 — Student Login & Mobile Layout', async ({ page }) => {
+    // Verify at mobile viewport dimensions (390x844)
+    await page.setViewportSize({ width: 390, height: 844 });
+    await loginAsTestStudent(page);
+
+    // Wait for chapter syllabus to render
+    await expect(page.getByText('Charaka Samhita')).toBeVisible({ timeout: 15_000 });
+
+    // Assert zero horizontal overflow on mobile viewport
+    const overflow = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      innerWidth: window.innerWidth,
+    }));
+    expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
+
+    // Assert "Uncategorized" does not appear anywhere in the chapter list
+    await expect(page.getByText(/uncategorized/i)).toHaveCount(0);
+    await expect(page.getByText(/needs review/i)).toHaveCount(0);
+  });
+
+  test('Test 2 — Chapter Practice & Generate Test (Bilingual)', async ({ page }) => {
+    await loginAsTestStudent(page);
+
+    // Wait for verified chapters in Charaka Samhita > Sutrasthana to load
+    const verifiedChapterRows = page.locator('text=/^Chapter \\d+$/').locator('..');
+    await expect(verifiedChapterRows.first()).toBeVisible({ timeout: 15_000 });
+
+    // Select 3 verified chapters (Chapters 1, 4, and 5 exist in bundled Charaka Sutrasthana)
+    for (const chLabel of ['Chapter 1', 'Chapter 4', 'Chapter 5']) {
+      const chEl = page.getByText(chLabel, { exact: true }).first();
+      await chEl.scrollIntoViewIfNeeded();
+      await chEl.click();
+    }
+
+    // On mobile (< 820px), switch to Basket & Config tab; on desktop, basket is already visible
+    const basketTab = page.getByText(/Basket & Config/i);
+    if (await basketTab.isVisible()) {
+      await basketTab.click();
+    }
+
+    // Click Generate practice test button
+    const generateBtn = page.getByText(/Generate practice test/i).first();
+    await expect(generateBtn).toBeVisible({ timeout: 10_000 });
+    await generateBtn.click();
+
+    // Wait for Question 1 to render
+    await expect(page.getByText(/Question 1 of \d+/)).toBeVisible({ timeout: 25_000 });
+
+    // Verify bilingual text (English + Devanagari) is visible
+    const bodyText = await page.locator('body').innerText();
+    expect(/[A-Za-z]{3,}/.test(bodyText)).toBe(true);
+    expect(/[\u0900-\u097F]{2,}/.test(bodyText)).toBe(true);
+  });
+
+  test('Test 3 — Full Mock Test (120 Questions)', async ({ page }) => {
+    await loginAsTestStudent(page);
+
+    // Switch to Mixed & Mock Tests tab
+    await page.getByText('Mixed & Mock Tests').click();
+    await expect(page.getByText('Full-Syllabus AIAPGET Mock Test')).toBeVisible({ timeout: 10_000 });
+
+    // Start AIAPGET Full Mock Test
+    await page.getByText('Start Full Mock Test').click();
+
+    // Assert question count is 120 (not 14 fallback)
+    await expect(page.getByText('Question 1 of 120')).toBeVisible({ timeout: 30_000 });
+  });
+
+  test('Test 4 — Bookmarks & My Growth', async ({ page }) => {
+    const consoleErrors: string[] = [];
+    const pageErrors: string[] = [];
+
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') {
+        consoleErrors.push(msg.text());
+      }
+    });
+    page.on('pageerror', (err) => {
+      pageErrors.push(err.message);
+    });
+
+    await loginAsTestStudent(page);
+
+    // Select Chapter 1 and start a quick practice quiz
+    const ch1 = page.getByText('Chapter 1', { exact: true }).first();
+    await expect(ch1).toBeVisible({ timeout: 15_000 });
+    await ch1.click();
+
+    const basketTab = page.getByText(/Basket & Config/i);
+    if (await basketTab.isVisible()) {
+      await basketTab.click();
+    }
+
+    await page.getByText(/Generate practice test/i).first().click();
+    await expect(page.getByText(/Question 1 of \d+/)).toBeVisible({ timeout: 25_000 });
+
+    // Bookmark Question 1
+    const bookmarkBtn = page.getByText('Bookmark 🔖');
+    await expect(bookmarkBtn).toBeVisible();
+    await bookmarkBtn.click();
+    await expect(page.getByText('Bookmarked 🔖')).toBeVisible();
+
+    // Answer Question 1 and finish quiz to generate a My Growth log
+    const optionA = page.getByText('A', { exact: true }).first();
+    await optionA.click();
+    const submitAnsBtn = page.getByText('Submit Answer');
+    if (await submitAnsBtn.isVisible()) {
+      await submitAnsBtn.click();
+    }
+
+    await page.getByText('Finish & see results').click();
+    const confirmEarlyBtn = page.getByText('Yes, Submit Exam');
+    if (await confirmEarlyBtn.isVisible()) {
+      await confirmEarlyBtn.click();
+    }
+
+    // Verify Results screen renders
+    await expect(page.getByText('Performance Summary')).toBeVisible({ timeout: 15_000 });
+
+    // Navigate back to builder and verify dedicated Bookmarks tab shows the saved question
+    await page.getByText('Back to builder').click();
+    const bookmarksTab = page.getByText('🔖 Bookmarks');
+    await expect(bookmarksTab).toBeVisible({ timeout: 10_000 });
+    await bookmarksTab.click();
+
+    await expect(page.getByText('My Bookmarks & Revision').first()).toBeVisible();
+    await expect(page.getByText('1 MCQ in 1 Chapter')).toBeVisible();
+
+    // Open My Growth tab and verify charts render without console errors
+    await page.getByText('📈 My Growth').click();
+    await expect(page.getByText('Progress & Score Trajectory')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Classical Samhita Mastery')).toBeVisible();
+    await expect(page.getByText('Recent Practice Sessions')).toBeVisible();
+
+    // Wait for Recharts SVG charts to render inside ResponsiveContainer
+    const chartSvgs = page.locator('.recharts-surface');
+    await expect(chartSvgs.first()).toBeVisible({ timeout: 15_000 });
+    expect(await chartSvgs.count()).toBeGreaterThanOrEqual(2);
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Test 5 — Admin Role & UPI Guardrail', async ({ page }) => {
+    // Part A: Log in as Question Editor and verify restricted UI
+    await loginStaffToAdminConsole(page, EDITOR_USERNAME, EDITOR_PASSCODE);
+
+    // Wait for Question Management CMS list to finish loading
+    await expect(page.getByText(/Cloud Question Bank/i)).toBeVisible({ timeout: 20_000 });
+
+    // Assert restricted tabs/buttons are hidden for Question Editor
+    await expect(page.getByText(/User Directory/i)).toHaveCount(0);
+    await expect(page.getByText(/AI Settings/i)).toHaveCount(0);
+    await expect(page.getByText(/Purge All Questions/i)).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /Delete/i })).toHaveCount(0);
+    await expect(page.getByText(/^Delete$/i)).toHaveCount(0);
+
+    // Return to Builder and Log Out
+    await page.getByText('Back to App').click();
+    await page.getByLabel('Log Out').click();
+
+    // Part B: Log in as Super Admin and verify UPI Guardrail in Approval Modal
+    await loginStaffToAdminConsole(page, SUPER_ADMIN_EMAIL, SUPER_ADMIN_PASS);
+
+    // Open User Directory & Activity tab
+    await page.getByText(/User Directory & Activity/i).click();
+    await expect(page.getByText('All Registered Users')).toBeVisible({ timeout: 15_000 });
+
+    // Click Grant / Extend on a student account
+    const grantBtn = page.getByText('✓ Grant / Extend').first();
+    await expect(grantBtn).toBeVisible();
+    await grantBtn.click();
+
+    // Verify Approval Modal opens and Confirm stays disabled while UPI ID is empty
+    await expect(page.getByText('Approve Subscription Access')).toBeVisible();
+    const upiInput = page.getByPlaceholder('Enter verified UPI ID or UTR number');
+    await expect(upiInput).toHaveValue('');
+
+    const confirmBtn = page.getByRole('button', { name: /Confirm & Activate/i });
+    await expect(confirmBtn).toBeDisabled();
+
+    // Enter a UPI ID and verify Confirm becomes enabled
+    await upiInput.fill('UPI-E2E-TEST-998877');
+    await expect(confirmBtn).toBeEnabled();
+  });
+});

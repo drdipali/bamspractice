@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   ActivityIndicator,
+  Modal,
   ScrollView,
   StyleSheet,
   Text,
@@ -59,6 +60,9 @@ export const AdminDashboard: React.FC = () => {
   const [userFilter, setUserFilter] = useState<'all' | 'pending'>('all');
   const [selectedDurations, setSelectedDurations] = useState<Record<string, number>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [approvalModalUser, setApprovalModalUser] = useState<UserRecord | null>(null);
+  const [approvalUpiId, setApprovalUpiId] = useState('');
+  const [approvalSaving, setApprovalSaving] = useState(false);
 
   const isEditor = isQuestionEditor(currentUser);
   const isSuper = isSuperAdmin(currentUser);
@@ -113,15 +117,30 @@ export const AdminDashboard: React.FC = () => {
     );
   }, [users, pendingUsers, userFilter, query]);
 
-  // Handle granting / extending subscription (1 - 12 months)
-  const handleGrantSubscription = async (userId: string) => {
-    const months = selectedDurations[userId] || 1;
+  // Open Super Admin Approval Modal (enforcing mandatory UPI ID verification)
+  const openApprovalModal = (user: UserRecord) => {
+    setApprovalModalUser(user);
+    setApprovalUpiId('');
+  };
+
+  // Handle granting / extending subscription (1 - 12 months) after UPI verification
+  const handleConfirmApproval = async () => {
+    if (!approvalModalUser) return;
+    const cleanUpi = approvalUpiId.trim();
+    if (!cleanUpi) return;
+
+    const months = selectedDurations[approvalModalUser.id] || 1;
+    setApprovalSaving(true);
     try {
-      const updated = await backend.grantSubscription(userId, months);
+      const updated = await backend.grantSubscription(approvalModalUser.id, months, cleanUpi);
       setUsers((prev) => prev.map((u) => (u.id === updated.id ? updated : u)));
       showToast(`✓ Granted ${months} month(s) subscription to ${updated.email}!`);
+      setApprovalModalUser(null);
+      setApprovalUpiId('');
     } catch (err: any) {
       alert(`Failed to grant subscription: ${err.message}`);
+    } finally {
+      setApprovalSaving(false);
     }
   };
 
@@ -616,7 +635,7 @@ export const AdminDashboard: React.FC = () => {
                           <View style={styles.subButtons}>
                             <TouchableOpacity
                               style={styles.btnGrant}
-                              onPress={() => handleGrantSubscription(user.id)}
+                              onPress={() => openApprovalModal(user)}
                               activeOpacity={0.8}
                             >
                               <Check size={12} color="#FFFFFF" strokeWidth={3} style={{ marginRight: 4 }} />
@@ -705,6 +724,98 @@ export const AdminDashboard: React.FC = () => {
           loadData();
         }}
       />
+
+      {/* Super Admin Subscription Approval Modal with Mandatory UPI ID Guardrail */}
+      <Modal
+        visible={!!approvalModalUser}
+        transparent
+        animationType="fade"
+        onRequestClose={() => !approvalSaving && setApprovalModalUser(null)}
+      >
+        <View style={styles.approvalBackdrop}>
+          <View style={styles.approvalCard}>
+            <View style={styles.approvalHeader}>
+              <Text style={styles.approvalTitle}>Approve Subscription Access</Text>
+              <TouchableOpacity
+                onPress={() => !approvalSaving && setApprovalModalUser(null)}
+                style={styles.approvalCloseBtn}
+                accessibilityLabel="Close Approval Modal"
+              >
+                <X size={18} color={THEME.colors.muted} />
+              </TouchableOpacity>
+            </View>
+
+            {approvalModalUser && (
+              <View style={styles.approvalBody}>
+                <View style={styles.approvalSummaryBox}>
+                  <Text style={styles.approvalSummaryText}>
+                    Student: <Text style={{ fontWeight: '700' }}>{approvalModalUser.email}</Text>
+                    {approvalModalUser.phone ? ` (+91 ${approvalModalUser.phone})` : ''}
+                  </Text>
+                  <Text style={styles.approvalSummaryText}>
+                    Duration:{' '}
+                    <Text style={{ fontWeight: '700', color: THEME.colors.brand }}>
+                      {selectedDurations[approvalModalUser.id] || 1} Month(s)
+                    </Text>
+                  </Text>
+                  {approvalModalUser.access_request_note ? (
+                    <Text style={styles.approvalStudentNote}>
+                      Student Note: "{approvalModalUser.access_request_note}"
+                    </Text>
+                  ) : null}
+                </View>
+
+                <View style={styles.approvalField}>
+                  <Text style={styles.approvalFieldLabel}>
+                    Verified UPI ID / Transaction Reference *
+                  </Text>
+                  <TextInput
+                    style={styles.approvalInput}
+                    value={approvalUpiId}
+                    onChangeText={setApprovalUpiId}
+                    placeholder="Enter verified UPI ID or UTR number"
+                    placeholderTextColor={THEME.colors.muted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                  />
+                  {!approvalUpiId.trim() && (
+                    <Text style={styles.approvalHint}>
+                      Please enter a verified UPI ID or UTR reference before confirming access.
+                    </Text>
+                  )}
+                </View>
+
+                <View style={styles.approvalActions}>
+                  <TouchableOpacity
+                    style={styles.approvalCancelBtn}
+                    onPress={() => setApprovalModalUser(null)}
+                    disabled={approvalSaving}
+                  >
+                    <Text style={styles.approvalCancelText}>Cancel</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={[
+                      styles.approvalConfirmBtn,
+                      (!approvalUpiId.trim() || approvalSaving) && styles.approvalConfirmBtnDisabled,
+                    ]}
+                    onPress={handleConfirmApproval}
+                    disabled={!approvalUpiId.trim() || approvalSaving}
+                    accessibilityRole="button"
+                    accessibilityState={{ disabled: !approvalUpiId.trim() || approvalSaving }}
+                  >
+                    {approvalSaving ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Text style={styles.approvalConfirmText}>Confirm &amp; Activate</Text>
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
@@ -1399,5 +1510,124 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     fontWeight: '600',
     color: '#DC2626',
+  },
+  approvalBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 16,
+  },
+  approvalCard: {
+    width: '100%',
+    maxWidth: 440,
+    backgroundColor: THEME.colors.surface,
+    borderRadius: THEME.radius.lg,
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 12,
+    elevation: 10,
+  },
+  approvalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: THEME.colors.line,
+    backgroundColor: THEME.colors.soft,
+  },
+  approvalTitle: {
+    fontFamily: THEME.fonts.serif,
+    fontSize: 17,
+    fontWeight: '700',
+    color: THEME.colors.ink,
+  },
+  approvalCloseBtn: {
+    padding: 4,
+  },
+  approvalBody: {
+    padding: 16,
+    gap: 14,
+  },
+  approvalSummaryBox: {
+    backgroundColor: THEME.colors.bg,
+    borderRadius: THEME.radius.md,
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+    padding: 12,
+    gap: 4,
+  },
+  approvalSummaryText: {
+    fontSize: 13,
+    color: THEME.colors.ink,
+  },
+  approvalStudentNote: {
+    fontSize: 12,
+    color: '#9A3412',
+    fontStyle: 'italic',
+    marginTop: 2,
+  },
+  approvalField: {
+    gap: 6,
+  },
+  approvalFieldLabel: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: THEME.colors.ink,
+  },
+  approvalInput: {
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+    backgroundColor: THEME.colors.bg,
+    borderRadius: THEME.radius.md,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    color: THEME.colors.ink,
+  },
+  approvalHint: {
+    fontSize: 11.5,
+    color: '#B45309',
+  },
+  approvalActions: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+    marginTop: 4,
+  },
+  approvalCancelBtn: {
+    paddingVertical: 9,
+    paddingHorizontal: 14,
+    borderRadius: THEME.radius.md,
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+  },
+  approvalCancelText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: THEME.colors.muted,
+  },
+  approvalConfirmBtn: {
+    backgroundColor: '#15803D',
+    paddingVertical: 9,
+    paddingHorizontal: 16,
+    borderRadius: THEME.radius.md,
+    minWidth: 140,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  approvalConfirmBtnDisabled: {
+    opacity: 0.45,
+  },
+  approvalConfirmText: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
 });
