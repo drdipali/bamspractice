@@ -201,6 +201,57 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     // Wait for Question Management CMS list to finish loading
     await expect(page.getByText(/Cloud Question Bank/i)).toBeVisible({ timeout: 20_000 });
 
+    // Verify Row A toolbar buttons and Row B filter pills wrap & stay strictly inside viewport
+    const viewport = page.viewportSize()!;
+    const rowATexts = [
+      '+ Add New Question',
+      'Upload Excel / CSV',
+      'Import from Google Sheet',
+      'Google Drive Sync',
+      'Auto-Fix Chapter Tags',
+    ];
+    const rowAYs = new Set<number>();
+    for (const label of rowATexts) {
+      const btn = page.getByText(label, { exact: true }).first();
+      await expect(btn).toBeVisible();
+      const box = await btn.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+      rowAYs.add(Math.round(box!.y / 10));
+    }
+    if (viewport.width <= 450) {
+      expect(rowAYs.size).toBeGreaterThan(1);
+    }
+
+    const rowBPatterns = [
+      /^All \(\d+\)$/,
+      /^Standard \(\d+\)$/,
+      /^Assertion \/ Reason \(\d+\)$/,
+      /^Match Pair \(\d+\)$/,
+      /^Statement \(\d+\)$/,
+    ];
+    const rowBYs = new Set<number>();
+    for (const pattern of rowBPatterns) {
+      const pill = page.getByText(pattern).first();
+      await expect(pill).toBeVisible();
+      const box = await pill.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+      rowBYs.add(Math.round(box!.y / 10));
+    }
+    if (viewport.width <= 450) {
+      expect(rowBYs.size).toBeGreaterThan(1);
+    }
+    // Verify wrapped filter pills are directly clickable without scrolling
+    await page.getByText(/^Match Pair \(\d+\)$/).first().click();
+    await page.getByText(/^All \(\d+\)$/).first().click();
+    const adminOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(adminOverflow).toBe(false);
+
     // Assert restricted tabs/buttons are hidden for Question Editor
     await expect(page.getByText(/User Directory/i)).toHaveCount(0);
     await expect(page.getByText(/AI Settings/i)).toHaveCount(0);

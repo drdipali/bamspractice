@@ -3978,8 +3978,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
             </View>
           )}
 
-          {/* Type Filter Pills */}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.filterPillScroll}>
+          {/* Type Filter Pills (Wrapping Multi-Line Bar) */}
+          <View style={styles.filterPillRow}>
             {[
               { id: 'all', label: `All (${questions.length})` },
               { id: 'standard', label: `Standard (${typeCounts.standard})` },
@@ -4070,7 +4070,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                 </Text>
               </TouchableOpacity>
             ))}
-          </ScrollView>
+          </View>
         </View>
 
         {/* Samhita / Citation Mismatch Alert & Action Bar */}
@@ -5384,6 +5384,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 const styles = StyleSheet.create({
   container: {
     paddingBottom: 40,
+    width: '100%',
+    maxWidth: '100%',
   },
   toast: {
     position: 'fixed' as any,
@@ -5441,25 +5443,35 @@ const styles = StyleSheet.create({
   toolbarRow: {
     marginBottom: 16,
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    justifyContent: 'flex-start',
     alignItems: 'center',
     flexWrap: 'wrap',
-    gap: 10,
+    gap: 8,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'visible' as any,
   },
   toolbarLeft: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    gap: 8,
     flexWrap: 'wrap',
+    width: '100%',
+    maxWidth: '100%',
+    minWidth: 0,
+    flexShrink: 1,
+    overflow: 'visible' as any,
   },
   btnPrimary: {
     backgroundColor: THEME.colors.brand,
     paddingVertical: 9,
-    paddingHorizontal: 16,
+    paddingHorizontal: 14,
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnPrimaryActive: {
     backgroundColor: '#164339',
@@ -5468,54 +5480,64 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '700',
     fontSize: 13,
+    flexShrink: 1,
   },
   btnUpload: {
     backgroundColor: '#FFF',
     paddingVertical: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: THEME.colors.brand,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnUploadText: {
     color: THEME.colors.brand,
     fontWeight: '700',
     fontSize: 13,
+    flexShrink: 1,
   },
   btnGoogleSheet: {
     backgroundColor: '#ECFDF5',
     paddingVertical: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#A7F3D0',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnGoogleSheetText: {
     color: '#047857',
     fontWeight: '700',
     fontSize: 13,
+    flexShrink: 1,
   },
   btnGoogleDrive: {
     backgroundColor: '#EFF6FF',
     paddingVertical: 8,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: 8,
     borderWidth: 1,
     borderColor: '#BFDBFE',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnGoogleDriveText: {
     color: '#1D4ED8',
     fontWeight: '700',
     fontSize: 13,
+    flexShrink: 1,
   },
   btnTemplate: {
     backgroundColor: '#F0FDF4',
@@ -5527,11 +5549,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnTemplateText: {
     color: '#15803D',
     fontWeight: '600',
     fontSize: 12,
+    flexShrink: 1,
   },
   btnTemplateGhost: {
     paddingVertical: 8,
@@ -5540,11 +5565,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnTemplateGhostText: {
     color: THEME.colors.muted,
     fontSize: 12,
     fontWeight: '500',
+    flexShrink: 1,
   },
   btnGhost: {
     paddingVertical: 8,
@@ -5553,10 +5581,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnGhostText: {
     color: THEME.colors.muted,
     fontSize: 12,
+    flexShrink: 1,
   },
   btnPurgeAll: {
     backgroundColor: '#DC2626',
@@ -5568,11 +5599,14 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnPurgeAllText: {
     color: '#FFFFFF',
     fontWeight: '700',
     fontSize: 13,
+    flexShrink: 1,
   },
   modalBackdrop: {
     position: 'fixed' as any,
@@ -6268,9 +6302,13 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: THEME.colors.line,
     padding: 16,
+    width: '100%',
+    maxWidth: '100%',
   },
   filterSection: {
     marginBottom: 16,
+    width: '100%',
+    maxWidth: '100%',
   },
   searchBar: {
     flexDirection: 'row',
@@ -6289,7 +6327,14 @@ const styles = StyleSheet.create({
     color: THEME.colors.ink,
     height: '100%',
   },
-  filterPillScroll: {
+  filterPillRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+    maxWidth: '100%',
+    overflow: 'visible' as any,
     marginTop: 10,
   },
   filterChip: {
@@ -6297,7 +6342,10 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     borderRadius: 20,
     backgroundColor: '#F3F4F6',
-    marginRight: 8,
+    borderWidth: 1,
+    borderColor: 'transparent',
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   filterChipActive: {
     backgroundColor: THEME.colors.brand,
@@ -6306,6 +6354,7 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: THEME.colors.muted,
     fontWeight: '600',
+    flexShrink: 1,
   },
   filterChipTextActive: {
     color: '#FFF',
@@ -7058,16 +7107,19 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#C7D2FE',
     paddingVertical: 9,
-    paddingHorizontal: 14,
+    paddingHorizontal: 12,
     borderRadius: 8,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 6,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   btnAutoFixChaptersText: {
     color: '#4338CA',
     fontSize: 13,
     fontWeight: '700',
+    flexShrink: 1,
   },
   dropdownBarContainer: {
     backgroundColor: '#FFF',
