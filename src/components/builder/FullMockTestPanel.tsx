@@ -317,6 +317,8 @@ const styles = StyleSheet.create({
   },
   metricGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
     backgroundColor: '#F8FAFC',
     borderRadius: 10,
     padding: 12,
@@ -326,6 +328,7 @@ const styles = StyleSheet.create({
   },
   metricItem: {
     flex: 1,
+    minWidth: 85,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -474,6 +477,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    gap: 8,
     paddingVertical: 8,
     paddingHorizontal: 12,
     backgroundColor: '#F8FAFC',

@@ -333,6 +333,7 @@ const styles = StyleSheet.create({
   actionsRow: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 16,
     borderTopWidth: 1,

@@ -824,10 +824,12 @@ const styles = StyleSheet.create({
   },
   diffRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
   },
   diffBtn: {
     flex: 1,
+    minWidth: 85,
     paddingVertical: 8,
     alignItems: 'center',
     borderRadius: THEME.radius.md,
@@ -1077,6 +1079,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: THEME.colors.line,
@@ -1098,6 +1101,7 @@ const styles = StyleSheet.create({
   setItemActions: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   setLoadBtn: {

@@ -508,6 +508,7 @@ const styles = StyleSheet.create({
   queueControlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   btnPause: {

@@ -636,10 +636,12 @@ const styles = StyleSheet.create({
   },
   providerGrid: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 12,
   },
   providerCard: {
     flex: 1,
+    minWidth: 180,
     padding: 12,
     borderRadius: 10,
     borderWidth: 1.5,
@@ -743,6 +745,7 @@ const styles = StyleSheet.create({
   statusRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: 14,
     paddingHorizontal: 12,
@@ -929,6 +932,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderTopWidth: 1,
@@ -938,10 +943,12 @@ const styles = StyleSheet.create({
   footerLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
   },
   footerRight: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   btnClear: {

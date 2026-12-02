@@ -112,6 +112,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 8,
   },
   scoreTitleGroup: {
@@ -139,6 +141,7 @@ const styles = StyleSheet.create({
   scoreMainRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
+    flexWrap: 'wrap',
     gap: 12,
     marginVertical: 4,
   },

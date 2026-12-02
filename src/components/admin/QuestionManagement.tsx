@@ -5635,6 +5635,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'flex-end',
     alignItems: 'center',
+    flexWrap: 'wrap',
     paddingHorizontal: 20,
     paddingVertical: 12,
     borderTopWidth: 1,
@@ -5690,11 +5691,13 @@ const styles = StyleSheet.create({
   },
   validationStatsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 12,
     marginBottom: 14,
   },
   statBox: {
     flex: 1,
+    minWidth: 90,
     backgroundColor: '#FFF',
     padding: 10,
     borderRadius: 8,
@@ -5816,6 +5819,7 @@ const styles = StyleSheet.create({
   mappingPillRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
     width: '100%',
   },
@@ -6395,6 +6399,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
+    gap: 8,
     marginBottom: 8,
   },
   badgeWrapper: {
@@ -6468,6 +6474,7 @@ const styles = StyleSheet.create({
   actionsCluster: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   btnEdit: {

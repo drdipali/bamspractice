@@ -1120,6 +1120,7 @@ const styles = StyleSheet.create({
   userEmailRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   userEmail: {
@@ -1157,6 +1158,7 @@ const styles = StyleSheet.create({
   },
   userMetaRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 12,
   },
   metaBadge: {
@@ -1216,6 +1218,8 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
     backgroundColor: THEME.colors.surface,
     padding: 8,
     borderRadius: 6,
@@ -1225,6 +1229,7 @@ const styles = StyleSheet.create({
   historyLeft: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   historyDate: {
@@ -1298,6 +1303,7 @@ const styles = StyleSheet.create({
   },
   userFilterRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 10,
   },
@@ -1450,6 +1456,7 @@ const styles = StyleSheet.create({
   durationSelector: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
   },
   durationLabel: {
@@ -1481,6 +1488,7 @@ const styles = StyleSheet.create({
   subButtons: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   btnGrant: {
@@ -1598,6 +1606,7 @@ const styles = StyleSheet.create({
   approvalActions: {
     flexDirection: 'row',
     justifyContent: 'flex-end',
+    flexWrap: 'wrap',
     gap: 10,
     marginTop: 4,
   },
