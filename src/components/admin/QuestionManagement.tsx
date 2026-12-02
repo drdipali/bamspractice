@@ -86,6 +86,12 @@ import { GoogleDriveSyncModal } from './GoogleDriveSyncModal';
 import { Portal } from '../common/Portal';
 import { PreImportProcessorPanel } from './PreImportProcessorPanel';
 import { batchRandomizeOptions } from '../../utils/questionProcessor';
+import { TaxonomyTargetSelector } from './TaxonomyTargetSelector';
+import {
+  ALL_SAMHITA_AND_SUBJECT_NAMES,
+  getChapterDropdownOptions,
+  getSthanasForSubject,
+} from '../../data/syllabusTaxonomy';
 
 const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {
   standard: 'Standard MCQ',
@@ -333,15 +339,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
   // Sthanas and Chapters for Edit Question Modal 3-step dropdowns
   const editCurrentSthanas = useMemo(() => {
-    const schema = CLASSICAL_SAMHITA_SCHEMA[editDropdownSamhita];
-    if (schema && schema.sthanas.length > 0) {
-      return schema.sthanas;
-    }
-    const charakSchema = CLASSICAL_SAMHITA_SCHEMA['Charaka Samhita'];
-    if (charakSchema && charakSchema.sthanas.length > 0) {
-      return charakSchema.sthanas;
-    }
-    return [{ name: 'General', maxChapters: 1 }];
+    return getSthanasForSubject(editDropdownSamhita);
   }, [editDropdownSamhita]);
 
   const editCurrentSthanaDef = useMemo(() => {
@@ -352,26 +350,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   }, [editCurrentSthanas, editDropdownSthana]);
 
   const editChapterOptionsList = useMemo(() => {
-    const maxCh = editCurrentSthanaDef?.maxChapters || 1;
-    const isNonSamhita = [
-      'Dravyaguna',
-      'Rasashastra & Bhaishajya Kalpana',
-      'Roga Nidana',
-      'Modern / Other',
-    ].includes(editDropdownSamhita);
-
-    const list: string[] = [];
-    if (isNonSamhita) {
-      list.push('General / All');
-    }
-    for (let i = 1; i <= maxCh; i++) {
-      list.push(`Chapter ${i}`);
-    }
-    if (list.length === 0) {
-      list.push('Chapter 1');
-    }
-    return list;
-  }, [editCurrentSthanaDef, editDropdownSamhita]);
+    return getChapterDropdownOptions(editDropdownSamhita, editDropdownSthana);
+  }, [editDropdownSamhita, editDropdownSthana]);
 
   // Handlers for Chapter Mapping Editor in Edit Modal
   const handleStartEditChapterMapping = () => {
@@ -426,40 +406,22 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
   const handleEditSamhitaChange = (newSamhita: string) => {
     setEditDropdownSamhita(newSamhita);
-    const schema = CLASSICAL_SAMHITA_SCHEMA[newSamhita];
-    if (schema && schema.sthanas.length > 0) {
-      const firstSthana = schema.sthanas[0].name;
-      setEditDropdownSthana(firstSthana);
-      const maxCh = schema.sthanas[0].maxChapters;
-      const isNonSam = [
-        'Dravyaguna',
-        'Rasashastra & Bhaishajya Kalpana',
-        'Roga Nidana',
-        'Modern / Other',
-      ].includes(newSamhita);
-      setEditDropdownChapter(isNonSam && maxCh <= 1 ? 'General / All' : 'Chapter 1');
-    } else {
-      setEditDropdownSthana('General');
-      setEditDropdownChapter('General / All');
-    }
+    const sthanas = getSthanasForSubject(newSamhita);
+    const firstSthana = sthanas[0]?.name || 'General / Full Subject';
+    setEditDropdownSthana(firstSthana);
+    const chOpts = getChapterDropdownOptions(newSamhita, firstSthana);
+    setEditDropdownChapter(chOpts.includes('Chapter 1') ? 'Chapter 1' : chOpts[0] || 'Chapter 1');
   };
 
   const handleEditSthanaChange = (newSthana: string) => {
     setEditDropdownSthana(newSthana);
-    const schema = CLASSICAL_SAMHITA_SCHEMA[editDropdownSamhita];
-    const sthanaDef = schema?.sthanas.find((s) => s.name === newSthana);
-    const maxCh = sthanaDef ? sthanaDef.maxChapters : 1;
-    const isNonSam = [
-      'Dravyaguna',
-      'Rasashastra & Bhaishajya Kalpana',
-      'Roga Nidana',
-      'Modern / Other',
-    ].includes(editDropdownSamhita);
-    setEditDropdownChapter(isNonSam && maxCh <= 1 ? 'General / All' : 'Chapter 1');
+    const chOpts = getChapterDropdownOptions(editDropdownSamhita, newSthana);
+    setEditDropdownChapter(chOpts.includes('Chapter 1') ? 'Chapter 1' : chOpts[0] || 'Chapter 1');
   };
 
   const handleFinishEditChapterMapping = () => {
-    const updated = `${editDropdownSamhita} > ${editDropdownSthana} > ${editDropdownChapter}`;
+    const cleanCh = (editDropdownChapter || '').trim() || 'General / All';
+    const updated = `${editDropdownSamhita} > ${editDropdownSthana} > ${cleanCh}`;
     setChapterName(updated);
     setIsEditingChapterMapping(false);
   };
@@ -1010,9 +972,10 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
     setSubmitting(true);
     try {
+      const cleanEditChapter = (editDropdownChapter || '').trim() || 'General / All';
       const effectiveChapterName = (
         isEditingChapterMapping
-          ? `${editDropdownSamhita} > ${editDropdownSthana} > ${editDropdownChapter}`
+          ? `${editDropdownSamhita} > ${editDropdownSthana} > ${cleanEditChapter}`
           : chapterName
       ).trim();
 
@@ -1271,7 +1234,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
     setIsUploading(true);
     try {
-      const targetTag = `${uploadTargetSamhita} > ${uploadTargetSthana} > ${uploadTargetChapter}`;
+      const cleanUploadChapter = (uploadTargetChapter || '').trim() || 'General / All';
+      const targetTag = `${uploadTargetSamhita} > ${uploadTargetSthana} > ${cleanUploadChapter}`;
       const baseSource = uploadProcessedQuestions || uploadParseResult.validQuestions;
       const questionsToUpload = baseSource.map((q) => ({
         ...q,
@@ -1482,7 +1446,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   // Bulk Assign Classical Samhita, Sthana & Chapter to Selected Questions
   const handleBulkAssignChapter = async () => {
     if (selectedQuestionIds.size === 0) return;
-    const targetTag = `${bulkAssignSamhita} > ${bulkAssignSthana} > ${bulkAssignChapter}`;
+    const cleanBulkChapter = (bulkAssignChapter || '').trim() || 'General / All';
+    const targetTag = `${bulkAssignSamhita} > ${bulkAssignSthana} > ${cleanBulkChapter}`;
     const ids = Array.from(selectedQuestionIds);
     setIsBulkAssigning(true);
     try {
@@ -2392,101 +2357,21 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                   Select where these questions belong. Every row in this upload will be mapped to this exact chapter (ignoring fallback defaults).
                 </Text>
 
-                <View style={styles.uploadSelectorsRow}>
-                  {/* Samhita Selector */}
-                  <View style={styles.uploadSelectCol}>
-                    <Text style={styles.uploadSelectLabel}>Samhita / Subject</Text>
-                    <select
-                      value={uploadTargetSamhita}
-                      onChange={(e) => {
-                        const newSamhita = e.target.value;
-                        setUploadTargetSamhita(newSamhita);
-                        const schema = CLASSICAL_SAMHITA_SCHEMA[newSamhita];
-                        if (schema && schema.sthanas.length > 0) {
-                          setUploadTargetSthana(schema.sthanas[0].name);
-                        }
-                        setUploadTargetChapter('Chapter 1');
-                      }}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        width: '100%',
-                      }}
-                    >
-                      {Object.keys(CLASSICAL_SAMHITA_SCHEMA).map((sName) => (
-                        <option key={sName} value={sName}>
-                          {sName}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-
-                  {/* Sthana Selector */}
-                  <View style={styles.uploadSelectCol}>
-                    <Text style={styles.uploadSelectLabel}>Sthana / Section</Text>
-                    <select
-                      value={uploadTargetSthana}
-                      onChange={(e) => {
-                        setUploadTargetSthana(e.target.value);
-                        setUploadTargetChapter('Chapter 1');
-                      }}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        width: '100%',
-                      }}
-                    >
-                      {(CLASSICAL_SAMHITA_SCHEMA[uploadTargetSamhita]?.sthanas || []).map((sth) => (
-                        <option key={sth.name} value={sth.name}>
-                          {sth.name} ({sth.maxChapters} Chs)
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-
-                  {/* Chapter Selector */}
-                  <View style={styles.uploadSelectCol}>
-                    <Text style={styles.uploadSelectLabel}>Chapter</Text>
-                    <select
-                      value={uploadTargetChapter}
-                      onChange={(e) => setUploadTargetChapter(e.target.value)}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        width: '100%',
-                      }}
-                    >
-                      {Array.from(
-                        {
-                          length:
-                            CLASSICAL_SAMHITA_SCHEMA[uploadTargetSamhita]?.sthanas.find(
-                              (s) => s.name === uploadTargetSthana
-                            )?.maxChapters || 30,
-                        },
-                        (_, i) => `Chapter ${i + 1}`
-                      ).map((ch) => (
-                        <option key={ch} value={ch}>
-                          {ch}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-                </View>
+                <TaxonomyTargetSelector
+                  samhita={uploadTargetSamhita}
+                  sthana={uploadTargetSthana}
+                  chapter={uploadTargetChapter}
+                  onChangeSamhita={(nextSam, nextSth, nextCh) => {
+                    setUploadTargetSamhita(nextSam);
+                    setUploadTargetSthana(nextSth);
+                    setUploadTargetChapter(nextCh);
+                  }}
+                  onChangeSthana={(nextSth, nextCh) => {
+                    setUploadTargetSthana(nextSth);
+                    setUploadTargetChapter(nextCh);
+                  }}
+                  onChangeChapter={(nextCh) => setUploadTargetChapter(nextCh)}
+                />
 
                 {/* Checked-by-default Toggle: Mark as Chapter-Verified (Super Admin only) */}
                 {isEditor ? (
@@ -2982,92 +2867,25 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
                   {/* 3 Cascading Dropdown Selectors */}
                   <View style={styles.cascadingDropdownsRow}>
-                    {/* Dropdown 1: Samhita / Subject */}
-                    <View style={styles.cascadingSelectCol}>
-                      <Text style={styles.cascadingSelectLabel}>1. Samhita / Subject</Text>
-                      <select
-                        aria-label="Samhita or Subject"
-                        value={editDropdownSamhita}
-                        onChange={(e: any) => handleEditSamhitaChange(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: 6,
-                          border: '1.5px solid #86EFAC',
-                          backgroundColor: '#FFFFFF',
-                          fontSize: 13,
-                          fontWeight: '600',
-                          color: '#0F172A',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          height: 38,
-                        }}
-                      >
-                        {EDIT_MODAL_SAMHITA_OPTIONS.map((sam) => (
-                          <option key={sam} value={sam}>
-                            {sam}
-                          </option>
-                        ))}
-                      </select>
-                    </View>
-
-                    {/* Dropdown 2: Sthana / Section */}
-                    <View style={styles.cascadingSelectCol}>
-                      <Text style={styles.cascadingSelectLabel}>2. Sthana / Section</Text>
-                      <select
-                        aria-label="Sthana or Section"
-                        value={editDropdownSthana}
-                        onChange={(e: any) => handleEditSthanaChange(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: 6,
-                          border: '1.5px solid #86EFAC',
-                          backgroundColor: '#FFFFFF',
-                          fontSize: 13,
-                          fontWeight: '600',
-                          color: '#0F172A',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          height: 38,
-                        }}
-                      >
-                        {editCurrentSthanas.map((sth) => (
-                          <option key={sth.name} value={sth.name}>
-                            {sth.name} {sth.maxChapters > 1 ? `(${sth.maxChapters} Chs)` : ''}
-                          </option>
-                        ))}
-                      </select>
-                    </View>
-
-                    {/* Dropdown 3: Chapter */}
-                    <View style={styles.cascadingSelectCol}>
-                      <Text style={styles.cascadingSelectLabel}>3. Chapter</Text>
-                      <select
-                        aria-label="Chapter"
-                        value={editDropdownChapter}
-                        onChange={(e: any) => setEditDropdownChapter(e.target.value)}
-                        style={{
-                          width: '100%',
-                          padding: '8px 10px',
-                          borderRadius: 6,
-                          border: '1.5px solid #86EFAC',
-                          backgroundColor: '#FFFFFF',
-                          fontSize: 13,
-                          fontWeight: '600',
-                          color: '#0F172A',
-                          outline: 'none',
-                          cursor: 'pointer',
-                          height: 38,
-                        }}
-                      >
-                        {editChapterOptionsList.map((chOption) => (
-                          <option key={chOption} value={chOption}>
-                            {chOption}
-                          </option>
-                        ))}
-                      </select>
-                    </View>
+                  <TaxonomyTargetSelector
+                    samhita={editDropdownSamhita}
+                    sthana={editDropdownSthana}
+                    chapter={editDropdownChapter}
+                    variant="green"
+                    samhitaLabel="1. Samhita / Subject"
+                    sthanaLabel="2. Sthana / Section"
+                    chapterLabel="3. Chapter / Topic"
+                    onChangeSamhita={(nextSam, nextSth, nextCh) => {
+                      setEditDropdownSamhita(nextSam);
+                      setEditDropdownSthana(nextSth);
+                      setEditDropdownChapter(nextCh);
+                    }}
+                    onChangeSthana={(nextSth, nextCh) => {
+                      setEditDropdownSthana(nextSth);
+                      setEditDropdownChapter(nextCh);
+                    }}
+                    onChangeChapter={(nextCh) => setEditDropdownChapter(nextCh)}
+                  />
                   </View>
 
                   {/* Live Target Preview Pill */}
@@ -3108,7 +2926,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                 </View>
               ) : isUncategorizedQuestion({
                   chapterName: isEditingChapterMapping
-                    ? `${editDropdownSamhita} > ${editDropdownSthana} > ${editDropdownChapter}`
+                    ? `${editDropdownSamhita} > ${editDropdownSthana} > ${(editDropdownChapter || '').trim() || 'General / All'}`
                     : chapterName,
                 }) ? (
                 <View
@@ -3575,18 +3393,42 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                   WebkitAppearance: 'none',
                 }}
               >
-                <option value="">All Samhitas ({questions.length.toLocaleString()})</option>
-                {chapterHierarchy.map((subj) => {
-                  const label =
-                    subj.name === 'General Ayurveda'
-                      ? `Uncategorized (${subj.total.toLocaleString()})`
-                      : `${subj.name} (${subj.total.toLocaleString()})`;
-                  return (
-                    <option key={subj.name} value={subj.name}>
-                      {label}
-                    </option>
+                <option value="">All Samhitas &amp; Subjects ({questions.length.toLocaleString()})</option>
+                {(() => {
+                  const countsByName = new Map(
+                    chapterHierarchy.map((subj) => [subj.name.toLowerCase(), subj])
                   );
-                })}
+                  const shown = new Set<string>();
+                  const taxonomyOptions = ALL_SAMHITA_AND_SUBJECT_NAMES.map((stdName) => {
+                    shown.add(stdName.toLowerCase());
+                    const match = countsByName.get(stdName.toLowerCase());
+                    const total = match ? match.total : 0;
+                    return (
+                      <option key={stdName} value={stdName}>
+                        {stdName} ({total.toLocaleString()})
+                      </option>
+                    );
+                  });
+                  const extraOptions = chapterHierarchy
+                    .filter((subj) => !shown.has(subj.name.toLowerCase()))
+                    .map((subj) => {
+                      const label =
+                        subj.name === 'General Ayurveda'
+                          ? `Uncategorized (${subj.total.toLocaleString()})`
+                          : `${subj.name} (${subj.total.toLocaleString()})`;
+                      return (
+                        <option key={subj.name} value={subj.name}>
+                          {label}
+                        </option>
+                      );
+                    });
+                  return (
+                    <>
+                      {taxonomyOptions}
+                      {extraOptions}
+                    </>
+                  );
+                })()}
               </select>
               <View style={styles.dropdownChevron}>
                 <ChevronDown size={15} color={selectedSubjectFilter ? '#047857' : '#64748B'} />
@@ -4908,94 +4750,25 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
                   Choose the target classical Samhita, Sthana and Chapter. All {selectedQuestionIds.size} selected question(s) will be updated in Cloud DB and marked as manually verified.
                 </Text>
 
-                <View style={{ gap: 14 }}>
-                  {/* Dropdown 1: Samhita / Subject */}
-                  <View>
-                    <Text style={styles.cascadingSelectLabel}>1. Samhita / Subject</Text>
-                    <select
-                      aria-label="Samhita or Subject"
-                      value={bulkAssignSamhita}
-                      onChange={(e: any) => handleBulkAssignSamhitaChange(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: 6,
-                        border: '1.5px solid #86EFAC',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        outline: 'none',
-                        cursor: 'pointer',
-                        height: 42,
-                      }}
-                    >
-                      {EDIT_MODAL_SAMHITA_OPTIONS.map((sam) => (
-                        <option key={sam} value={sam}>
-                          {sam}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-
-                  {/* Dropdown 2: Sthana / Section */}
-                  <View>
-                    <Text style={styles.cascadingSelectLabel}>2. Sthana / Section</Text>
-                    <select
-                      aria-label="Sthana or Section"
-                      value={bulkAssignSthana}
-                      onChange={(e: any) => handleBulkAssignSthanaChange(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: 6,
-                        border: '1.5px solid #86EFAC',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        outline: 'none',
-                        cursor: 'pointer',
-                        height: 42,
-                      }}
-                    >
-                      {bulkAssignSthanas.map((sth) => (
-                        <option key={sth.name} value={sth.name}>
-                          {sth.name} {sth.maxChapters > 1 ? `(${sth.maxChapters} Chs)` : ''}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-
-                  {/* Dropdown 3: Chapter */}
-                  <View>
-                    <Text style={styles.cascadingSelectLabel}>3. Chapter</Text>
-                    <select
-                      aria-label="Chapter"
-                      value={bulkAssignChapter}
-                      onChange={(e: any) => setBulkAssignChapter(e.target.value)}
-                      style={{
-                        width: '100%',
-                        padding: '10px 12px',
-                        borderRadius: 6,
-                        border: '1.5px solid #86EFAC',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        outline: 'none',
-                        cursor: 'pointer',
-                        height: 42,
-                      }}
-                    >
-                      {bulkAssignChapterOptions.map((ch) => (
-                        <option key={ch} value={ch}>
-                          {ch}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-                </View>
+                <TaxonomyTargetSelector
+                  samhita={bulkAssignSamhita}
+                  sthana={bulkAssignSthana}
+                  chapter={bulkAssignChapter}
+                  variant="stacked"
+                  samhitaLabel="1. Samhita / Subject"
+                  sthanaLabel="2. Sthana / Section"
+                  chapterLabel="3. Chapter / Topic"
+                  onChangeSamhita={(nextSam, nextSth, nextCh) => {
+                    setBulkAssignSamhita(nextSam);
+                    setBulkAssignSthana(nextSth);
+                    setBulkAssignChapter(nextCh);
+                  }}
+                  onChangeSthana={(nextSth, nextCh) => {
+                    setBulkAssignSthana(nextSth);
+                    setBulkAssignChapter(nextCh);
+                  }}
+                  onChangeChapter={(nextCh) => setBulkAssignChapter(nextCh)}
+                />
 
                 {/* Target Preview */}
                 <View style={[styles.cascadingPreviewRow, { marginTop: 16, backgroundColor: '#F0FDF4', borderColor: '#BBF7D0' }]}>

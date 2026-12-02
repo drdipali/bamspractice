@@ -56,8 +56,11 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await loginAsTestStudent(page);
 
-    // Wait for chapter syllabus to render
+    // Wait for chapter syllabus to render including full BAMS & Samhita taxonomy
     await expect(page.getByText('Charaka Samhita')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('Rachana Sharir (Anatomy)')).toBeVisible();
+    await expect(page.getByText('Bhaishajya Ratnavali')).toBeVisible();
+    await expect(page.getByText('Yogaratnakara')).toBeVisible();
 
     // Assert zero horizontal overflow on mobile viewport
     const overflow = await page.evaluate(() => ({
@@ -251,6 +254,19 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     // Verify wrapped filter pills are directly clickable without scrolling
     await page.getByText(/^Match Pair \(\d+\)$/).first().click();
     await page.getByText(/^All \(\d+\)$/).first().click();
+
+    // Verify Bulk Upload modal supports full BAMS Subject taxonomy & custom topic mapping
+    await page.getByText('Upload Excel / CSV', { exact: true }).click();
+    await expect(page.getByText(/1\. Target Classical Samhita, Sthana & Chapter/i)).toBeVisible();
+    await page.getByLabel('Samhita or Subject', { exact: true }).selectOption('Rachana Sharir (Anatomy)');
+    await page.getByLabel('Sthana or Section', { exact: true }).selectOption('Topic-Wise');
+    await page.getByLabel('Chapter', { exact: true }).selectOption('__CUSTOM_TOPIC__');
+    await page.getByPlaceholder(/Osteology \/ Asthi Sharir/i).fill('Osteology / Asthi Sharir');
+    await expect(
+      page.getByText('Rachana Sharir (Anatomy) › Topic-Wise › Osteology / Asthi Sharir')
+    ).toBeVisible();
+    await page.getByText('Cancel', { exact: true }).click();
+
     const adminOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );

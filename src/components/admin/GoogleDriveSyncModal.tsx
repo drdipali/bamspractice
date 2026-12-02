@@ -39,7 +39,7 @@ import {
 } from '../../services/googleDriveService';
 import { normalizeQuestionStem } from '../../utils/spreadsheetHelper';
 import { backend } from '../../services/backend';
-import { CLASSICAL_SAMHITA_SCHEMA } from '../../utils/chapterMapper';
+import { TaxonomyTargetSelector } from './TaxonomyTargetSelector';
 
 interface GoogleDriveSyncModalProps {
   isOpen: boolean;
@@ -217,7 +217,8 @@ export const GoogleDriveSyncModal: React.FC<GoogleDriveSyncModalProps> = ({
     setErrorMessage(null);
 
     try {
-      const targetTag = `${driveTargetSamhita} > ${driveTargetSthana} > ${driveTargetChapter}`;
+      const cleanChapter = (driveTargetChapter || '').trim() || 'General / All';
+      const targetTag = `${driveTargetSamhita} > ${driveTargetSthana} > ${cleanChapter}`;
       const questionsToImport = allValidQuestions.map((q) => ({
         ...q,
         ch: targetTag,
@@ -438,101 +439,21 @@ export const GoogleDriveSyncModal: React.FC<GoogleDriveSyncModalProps> = ({
                   Assign all imported questions to a specific classical chapter and mark as Chapter-Verified for student practice:
                 </Text>
 
-                <View style={styles.selectorsRow}>
-                  {/* Samhita Selector */}
-                  <View style={styles.selectCol}>
-                    <Text style={styles.selectLabel}>Samhita / Subject</Text>
-                    <select
-                      value={driveTargetSamhita}
-                      onChange={(e) => {
-                        const sName = e.target.value;
-                        setDriveTargetSamhita(sName);
-                        const sthList = CLASSICAL_SAMHITA_SCHEMA[sName]?.sthanas || [];
-                        if (sthList.length > 0) {
-                          setDriveTargetSthana(sthList[0].name);
-                          setDriveTargetChapter('Chapter 1');
-                        }
-                      }}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        width: '100%',
-                      }}
-                    >
-                      {Object.keys(CLASSICAL_SAMHITA_SCHEMA).map((sName) => (
-                        <option key={sName} value={sName}>
-                          {sName}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-
-                  {/* Sthana Selector */}
-                  <View style={styles.selectCol}>
-                    <Text style={styles.selectLabel}>Sthana / Section</Text>
-                    <select
-                      value={driveTargetSthana}
-                      onChange={(e) => {
-                        setDriveTargetSthana(e.target.value);
-                        setDriveTargetChapter('Chapter 1');
-                      }}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        width: '100%',
-                      }}
-                    >
-                      {(CLASSICAL_SAMHITA_SCHEMA[driveTargetSamhita]?.sthanas || []).map((sth) => (
-                        <option key={sth.name} value={sth.name}>
-                          {sth.name} ({sth.maxChapters} Chs)
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-
-                  {/* Chapter Selector */}
-                  <View style={styles.selectCol}>
-                    <Text style={styles.selectLabel}>Chapter</Text>
-                    <select
-                      value={driveTargetChapter}
-                      onChange={(e) => setDriveTargetChapter(e.target.value)}
-                      style={{
-                        padding: '8px 10px',
-                        borderRadius: 6,
-                        border: '1px solid #CBD5E1',
-                        backgroundColor: '#FFFFFF',
-                        fontSize: 13,
-                        fontWeight: '600',
-                        color: '#0F172A',
-                        width: '100%',
-                      }}
-                    >
-                      {Array.from(
-                        {
-                          length:
-                            CLASSICAL_SAMHITA_SCHEMA[driveTargetSamhita]?.sthanas.find(
-                              (s) => s.name === driveTargetSthana
-                            )?.maxChapters || 30,
-                        },
-                        (_, i) => `Chapter ${i + 1}`
-                      ).map((ch) => (
-                        <option key={ch} value={ch}>
-                          {ch}
-                        </option>
-                      ))}
-                    </select>
-                  </View>
-                </View>
+                <TaxonomyTargetSelector
+                  samhita={driveTargetSamhita}
+                  sthana={driveTargetSthana}
+                  chapter={driveTargetChapter}
+                  onChangeSamhita={(nextSam, nextSth, nextCh) => {
+                    setDriveTargetSamhita(nextSam);
+                    setDriveTargetSthana(nextSth);
+                    setDriveTargetChapter(nextCh);
+                  }}
+                  onChangeSthana={(nextSth, nextCh) => {
+                    setDriveTargetSthana(nextSth);
+                    setDriveTargetChapter(nextCh);
+                  }}
+                  onChangeChapter={(nextCh) => setDriveTargetChapter(nextCh)}
+                />
 
                 {/* Checked-by-default Toggle: Mark as Chapter-Verified */}
                 <TouchableOpacity

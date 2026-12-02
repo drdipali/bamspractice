@@ -33,8 +33,8 @@ import {
   GoogleSheetPreviewStats,
 } from '../../utils/spreadsheetHelper';
 import { backend } from '../../services/backend';
-import { CLASSICAL_SAMHITA_SCHEMA } from '../../utils/chapterMapper';
 import { PreImportProcessorPanel } from './PreImportProcessorPanel';
+import { TaxonomyTargetSelector } from './TaxonomyTargetSelector';
 
 const DEFAULT_SHEET_URL_KEY = 'bams_default_google_sheet_url_v1';
 const FALLBACK_DEFAULT_URL =
@@ -177,7 +177,8 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
 
     setIsImporting(true);
     try {
-      const targetTag = `${sheetTargetSamhita} > ${sheetTargetSthana} > ${sheetTargetChapter}`;
+      const cleanChapter = (sheetTargetChapter || '').trim() || 'General / All';
+      const targetTag = `${sheetTargetSamhita} > ${sheetTargetSthana} > ${cleanChapter}`;
       const baseSource = processedQuestions || previewStats.validQuestions;
       const questionsToImport = baseSource.map((q) => ({
         ...q,
@@ -242,101 +243,21 @@ export const GoogleSheetSyncModal: React.FC<GoogleSheetSyncModalProps> = ({
                 Assign all imported questions to a specific classical chapter and mark as Chapter-Verified for student practice:
               </Text>
 
-              <View style={styles.selectorsRow}>
-                {/* Samhita Selector */}
-                <View style={styles.selectCol}>
-                  <Text style={styles.selectLabel}>Samhita / Subject</Text>
-                  <select
-                    value={sheetTargetSamhita}
-                    onChange={(e) => {
-                      const sName = e.target.value;
-                      setSheetTargetSamhita(sName);
-                      const sthList = CLASSICAL_SAMHITA_SCHEMA[sName]?.sthanas || [];
-                      if (sthList.length > 0) {
-                        setSheetTargetSthana(sthList[0].name);
-                        setSheetTargetChapter('Chapter 1');
-                      }
-                    }}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 6,
-                      border: '1px solid #CBD5E1',
-                      backgroundColor: '#FFFFFF',
-                      fontSize: 13,
-                      fontWeight: '600',
-                      color: '#0F172A',
-                      width: '100%',
-                    }}
-                  >
-                    {Object.keys(CLASSICAL_SAMHITA_SCHEMA).map((sName) => (
-                      <option key={sName} value={sName}>
-                        {sName}
-                      </option>
-                    ))}
-                  </select>
-                </View>
-
-                {/* Sthana Selector */}
-                <View style={styles.selectCol}>
-                  <Text style={styles.selectLabel}>Sthana / Section</Text>
-                  <select
-                    value={sheetTargetSthana}
-                    onChange={(e) => {
-                      setSheetTargetSthana(e.target.value);
-                      setSheetTargetChapter('Chapter 1');
-                    }}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 6,
-                      border: '1px solid #CBD5E1',
-                      backgroundColor: '#FFFFFF',
-                      fontSize: 13,
-                      fontWeight: '600',
-                      color: '#0F172A',
-                      width: '100%',
-                    }}
-                  >
-                    {(CLASSICAL_SAMHITA_SCHEMA[sheetTargetSamhita]?.sthanas || []).map((sth) => (
-                      <option key={sth.name} value={sth.name}>
-                        {sth.name} ({sth.maxChapters} Chs)
-                      </option>
-                    ))}
-                  </select>
-                </View>
-
-                {/* Chapter Selector */}
-                <View style={styles.selectCol}>
-                  <Text style={styles.selectLabel}>Chapter</Text>
-                  <select
-                    value={sheetTargetChapter}
-                    onChange={(e) => setSheetTargetChapter(e.target.value)}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 6,
-                      border: '1px solid #CBD5E1',
-                      backgroundColor: '#FFFFFF',
-                      fontSize: 13,
-                      fontWeight: '600',
-                      color: '#0F172A',
-                      width: '100%',
-                    }}
-                  >
-                    {Array.from(
-                      {
-                        length:
-                          CLASSICAL_SAMHITA_SCHEMA[sheetTargetSamhita]?.sthanas.find(
-                            (s) => s.name === sheetTargetSthana
-                          )?.maxChapters || 30,
-                      },
-                      (_, i) => `Chapter ${i + 1}`
-                    ).map((ch) => (
-                      <option key={ch} value={ch}>
-                        {ch}
-                      </option>
-                    ))}
-                  </select>
-                </View>
-              </View>
+              <TaxonomyTargetSelector
+                samhita={sheetTargetSamhita}
+                sthana={sheetTargetSthana}
+                chapter={sheetTargetChapter}
+                onChangeSamhita={(nextSam, nextSth, nextCh) => {
+                  setSheetTargetSamhita(nextSam);
+                  setSheetTargetSthana(nextSth);
+                  setSheetTargetChapter(nextCh);
+                }}
+                onChangeSthana={(nextSth, nextCh) => {
+                  setSheetTargetSthana(nextSth);
+                  setSheetTargetChapter(nextCh);
+                }}
+                onChangeChapter={(nextCh) => setSheetTargetChapter(nextCh)}
+              />
 
               {/* Checked-by-default Toggle: Mark as Chapter-Verified */}
               <TouchableOpacity

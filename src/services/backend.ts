@@ -4,6 +4,7 @@ import { UserRecord, QuizAttemptRecord, StaffAccount } from '../types/auth';
 import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentProgressLog } from '../types';
 import { INITIAL_SEED_QUESTIONS } from './seedQuestions';
 import { ALL_CHAPTERS, RAW_TREE } from '../constants/syllabusData';
+import { findTaxonomySubject } from '../data/syllabusTaxonomy';
 import {
   normalizeQuestionStem,
   fetchGoogleSheetCsv,
@@ -302,6 +303,8 @@ function normalizeChapterLookupKey(raw: string): string {
 
 function normalizeSubjectAlias(s: string): string {
   if (!s) return '';
+  const matched = findTaxonomySubject(s);
+  if (matched) return matched.name.toLowerCase();
   const clean = s.toLowerCase().replace(/[^a-z0-9]/g, '');
   if (clean.includes('charak')) return 'charaka samhita';
   if (clean.includes('sushrut')) return 'sushruta samhita';
@@ -309,23 +312,27 @@ function normalizeSubjectAlias(s: string): string {
   if (clean.includes('sangrah')) return 'ashtanga sangraha';
   if (clean.includes('kashyap')) return 'kashyapa samhita';
   if (clean.includes('madhava') || clean.includes('madhav')) return 'madhava nidana';
-  if (clean.includes('sharang') || clean.includes('sarang')) return 'sharngadhara samhita';
+  if (clean.includes('sharang') || clean.includes('sarang')) return 'sharangadhara samhita';
   if (clean.includes('bhavaprak') || clean.includes('bhava')) return 'bhavaprakasha';
-  if (clean.includes('dravyagun')) return 'dravyaguna vigyan';
+  if (clean.includes('yogaratna')) return 'yogaratnakara';
+  if (clean.includes('ratnavali')) return 'bhaishajya ratnavali';
+  if (clean.includes('rachana') || clean.includes('anatomy')) return 'rachana sharir (anatomy)';
+  if (clean.includes('kriya') || clean.includes('physiology')) return 'kriya sharir (physiology)';
+  if (clean.includes('padartha') || clean.includes('itihas')) return 'padartha vigyan & ayurveda itihas';
+  if (clean.includes('sanskrit')) return 'sanskrit';
+  if (clean.includes('dravyagun')) return 'dravyaguna';
   if (clean.includes('rasashastra') || clean.includes('bhaishajya')) return 'rasashastra & bhaishajya kalpana';
   if (clean.includes('roganidan') || clean.includes('vikriti')) return 'roga nidana & vikriti vigyan';
-  if (clean.includes('agada') || clean.includes('vyavahara')) return 'agadatantra & vyavahara ayurveda';
+  if (clean.includes('agada') || clean.includes('vyavahara')) return 'agada tantra & vyavahara ayurveda';
   if (clean.includes('swastha') || clean.includes('yoga')) return 'swasthavritta & yoga';
   if (clean.includes('kaya') || clean.includes('chikitsa')) return 'kayachikitsa';
   if (clean.includes('panchakarma')) return 'panchakarma';
   if (clean.includes('shalya')) return 'shalya tantra';
   if (clean.includes('shalakya')) return 'shalakya tantra';
-  if (clean.includes('prasuti') || clean.includes('stri')) return 'prasuti & stri roga';
+  if (clean.includes('prasuti') || clean.includes('stri')) return 'prasuti tantra & stri roga';
   if (clean.includes('kaumar') || clean.includes('bala')) return 'kaumarbhritya';
-  if (clean.includes('padartha')) return 'padartha vijnana';
-  if (clean.includes('samhita') && clean.includes('siddhant')) return 'samhita & siddhanta';
-  if (clean.includes('rachana')) return 'rachana sharir';
-  if (clean.includes('kriya')) return 'kriya sharir';
+  if (clean.includes('research') || clean.includes('stat')) return 'research methodology & medical statistics';
+  if (clean.includes('modern') || clean.includes('other')) return 'modern medicine / other';
   return s.toLowerCase().trim();
 }
 
@@ -366,9 +373,9 @@ export function buildChaptersFromSummary(
     chapterMap[withoutPrefix] = ch;
 
     // Register subject aliases
-    if (clean.includes('dravyaguna vigyan')) {
-      chapterMap[clean.replace('dravyaguna vigyan', 'dravyaguna')] = ch;
-      chapterMap[withoutPrefix.replace('dravyaguna vigyan', 'dravyaguna')] = ch;
+    if (clean.includes('dravyaguna')) {
+      chapterMap[clean.replace('dravyaguna', 'dravyaguna vigyan')] = ch;
+      chapterMap[withoutPrefix.replace('dravyaguna', 'dravyaguna vigyan')] = ch;
     }
     if (clean.includes('roga nidana & vikriti vigyan')) {
       chapterMap[clean.replace('roga nidana & vikriti vigyan', 'roga nidana')] = ch;
@@ -377,6 +384,18 @@ export function buildChaptersFromSummary(
     if (clean.includes('rasashastra & bhaishajya kalpana')) {
       chapterMap[clean.replace('rasashastra & bhaishajya kalpana', 'rasashastra')] = ch;
       chapterMap[withoutPrefix.replace('rasashastra & bhaishajya kalpana', 'rasashastra')] = ch;
+    }
+    if (clean.includes('rachana sharir (anatomy)')) {
+      chapterMap[clean.replace('rachana sharir (anatomy)', 'rachana sharir')] = ch;
+      chapterMap[withoutPrefix.replace('rachana sharir (anatomy)', 'rachana sharir')] = ch;
+    }
+    if (clean.includes('kriya sharir (physiology)')) {
+      chapterMap[clean.replace('kriya sharir (physiology)', 'kriya sharir')] = ch;
+      chapterMap[withoutPrefix.replace('kriya sharir (physiology)', 'kriya sharir')] = ch;
+    }
+    if (clean.includes('modern medicine / other')) {
+      chapterMap[clean.replace('modern medicine / other', 'modern / other')] = ch;
+      chapterMap[withoutPrefix.replace('modern medicine / other', 'modern / other')] = ch;
     }
   };
 

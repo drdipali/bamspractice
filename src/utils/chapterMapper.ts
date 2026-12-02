@@ -1,5 +1,12 @@
 import type { Question, Chapter } from '../types/index';
 import { ALL_CHAPTERS } from '../constants/syllabusData';
+import {
+  ALL_SAMHITA_AND_SUBJECT_NAMES,
+  SYLLABUS_SCHEMA_MAP,
+  SAMHITA_MAX_CHAPTERS_MAP,
+  findTaxonomySubject,
+  isClassicalSamhitaSubject,
+} from '../data/syllabusTaxonomy';
 
 /**
  * Converts Devanagari numerals (०, १, २, ३, ४, ५, ६, ७, ८, ९) to ASCII digits (0-9)
@@ -186,14 +193,34 @@ export function detectChapterInfo(
     subject = 'Bhavaprakasha';
     subjectSource = 'citation';
   }
-  // Dravyaguna
-  else if (/dravyaguna|द्रव्यगुण/i.test(searchPrefix) || /dravyaguna|द्रव्यगुण/i.test(combinedContext)) {
-    subject = 'Dravyaguna Vijnana';
+  // Yogaratnakara check
+  else if (/yogaratnakar|योगरत्नाकर/i.test(searchPrefix) || /yogaratnakar|योगरत्नाकर/i.test(combinedContext)) {
+    subject = 'Yogaratnakara';
     subjectSource = 'citation';
   }
-  // Rasa Shastra
-  else if (/rasashastra|bhaishajya|रसशास्त्र|भैषज्य/i.test(searchPrefix) || /rasa|bhaishajya/i.test(combinedContext)) {
-    subject = 'Rasa Shastra & Bhaishajya Kalpana';
+  // Bhaishajya Ratnavali check
+  else if (/bhaishajya\s*ratnavali|भैषज्य\s*रत्नावली/i.test(searchPrefix) || /bhaishajya\s*ratnavali|भैषज्य\s*रत्नावली/i.test(combinedContext)) {
+    subject = 'Bhaishajya Ratnavali';
+    subjectSource = 'citation';
+  }
+  // Rachana Sharir (Anatomy)
+  else if (/rachana\s*sharir|anatomy|osteology|asthi\s*sharir|रचना\s*शारीर/i.test(searchPrefix) || /rachana\s*sharir|anatomy|osteology/i.test(combinedContext)) {
+    subject = 'Rachana Sharir (Anatomy)';
+    subjectSource = 'citation';
+  }
+  // Kriya Sharir (Physiology)
+  else if (/kriya\s*sharir|physiology|क्रिया\s*शारीर/i.test(searchPrefix) || /kriya\s*sharir|physiology/i.test(combinedContext)) {
+    subject = 'Kriya Sharir (Physiology)';
+    subjectSource = 'citation';
+  }
+  // Dravyaguna
+  else if (/dravyaguna|द्रव्यगुण/i.test(searchPrefix) || /dravyaguna|द्रव्यगुण/i.test(combinedContext)) {
+    subject = 'Dravyaguna';
+    subjectSource = 'citation';
+  }
+  // Rasashastra & Bhaishajya Kalpana
+  else if (/rasashastra|bhaishajya\s*kalpana|रसशास्त्र|भैषज्य\s*कल्पना/i.test(searchPrefix) || /rasashastra|bhaishajya\s*kalpana/i.test(combinedContext)) {
+    subject = 'Rasashastra & Bhaishajya Kalpana';
     subjectSource = 'citation';
   }
   // Existing breadcrumb check
@@ -417,234 +444,15 @@ export interface ClassicalSamhitaDefinition {
   sthanas: SthanaDefinition[];
 }
 
-export const EDIT_MODAL_SAMHITA_OPTIONS = [
-  'Charaka Samhita',
-  'Sushruta Samhita',
-  'Ashtanga Hridaya',
-  'Ashtanga Sangraha',
-  'Kashyapa Samhita',
-  'Madhava Nidana',
-  'Sharangadhara Samhita',
-  'Bhavaprakasha',
-  'Dravyaguna',
-  'Rasashastra & Bhaishajya Kalpana',
-  'Roga Nidana',
-  'Modern / Other',
-];
+export const EDIT_MODAL_SAMHITA_OPTIONS: string[] = ALL_SAMHITA_AND_SUBJECT_NAMES;
 
-// Strict Classical Samhita-Sthana Schema
-export const CLASSICAL_SAMHITA_SCHEMA: Record<string, ClassicalSamhitaDefinition> = {
-  'Charaka Samhita': {
-    name: 'Charaka Samhita',
-    totalChapters: 120,
-    sthanas: [
-      { name: 'Sutrasthana', maxChapters: 30, aliases: ['sutra', 'sūtra', 'सूत्रस्थान', 'सूत्र', 'सू'] },
-      { name: 'Nidanasthana', maxChapters: 8, aliases: ['nidana', 'nidāna', 'निदानस्थान', 'निदान', 'नि'] },
-      { name: 'Vimanasthana', maxChapters: 8, aliases: ['vimana', 'vimāna', 'विमानस्थान', 'विमान', 'वि'] },
-      { name: 'Sharirasthana', maxChapters: 8, aliases: ['sharira', 'śārīra', 'शारीरस्थान', 'शारीर', 'शा'] },
-      { name: 'Indriyasthana', maxChapters: 12, aliases: ['indriya', 'इन्द्रियस्थान', 'इन्द्रिय', 'इन्'] },
-      { name: 'Chikitsasthana', maxChapters: 30, aliases: ['chikitsa', 'cikitsā', 'चिकित्सास्थान', 'चिकित्सा', 'चि'] },
-      { name: 'Kalpasthana', maxChapters: 12, aliases: ['kalpa', 'कल्पस्थान', 'कल्प', 'क'] },
-      { name: 'Siddhisthana', maxChapters: 12, aliases: ['siddhi', 'सिद्धिस्थान', 'सिद्धि', 'सि'] },
-    ],
-  },
-  'Sushruta Samhita': {
-    name: 'Sushruta Samhita',
-    totalChapters: 186,
-    sthanas: [
-      { name: 'Sutrasthana', maxChapters: 46, aliases: ['sutra', 'sūtra', 'सूत्रस्थान', 'सूत्र', 'सू'] },
-      { name: 'Nidanasthana', maxChapters: 16, aliases: ['nidana', 'nidāna', 'निदानस्थान', 'निदान', 'नि'] },
-      { name: 'Sharirasthana', maxChapters: 10, aliases: ['sharira', 'śārīra', 'शारीरस्थान', 'शारीर', 'शा'] },
-      { name: 'Chikitsasthana', maxChapters: 40, aliases: ['chikitsa', 'cikitsā', 'चिकित्सास्थान', 'चिकित्सा', 'चि'] },
-      { name: 'Kalpasthana', maxChapters: 8, aliases: ['kalpa', 'कल्पस्थान', 'कल्प', 'क'] },
-      { name: 'Uttaratantra', maxChapters: 66, aliases: ['uttaratantra', 'uttara', 'uttar', 'उत्तरतन्त्र', 'उत्तरस्थान', 'उत्तर', 'उ'] },
-    ],
-  },
-  'Ashtanga Hridaya': {
-    name: 'Ashtanga Hridaya',
-    totalChapters: 120,
-    sthanas: [
-      { name: 'Sutrasthana', maxChapters: 30, aliases: ['sutra', 'sūtra', 'सूत्रस्थान', 'सूत्र', 'सू'] },
-      { name: 'Sharirasthana', maxChapters: 6, aliases: ['sharira', 'śārīra', 'शारीरस्थान', 'शारीर', 'शा'] },
-      { name: 'Nidanasthana', maxChapters: 16, aliases: ['nidana', 'nidāna', 'निदानस्थान', 'निदान', 'नि'] },
-      { name: 'Chikitsasthana', maxChapters: 22, aliases: ['chikitsa', 'cikitsā', 'चिकित्सास्थान', 'चिकित्सा', 'चि'] },
-      { name: 'Kalpasiddhisthana', maxChapters: 6, aliases: ['kalpasiddhi', 'kalpasiddhisthana', 'kalpa', 'kalpasthana', 'कल्पसिद्धि', 'कल्प', 'क'] },
-      { name: 'Uttarasthana', maxChapters: 40, aliases: ['uttarasthana', 'uttara', 'uttar', 'उत्तरस्थान', 'उत्तरतन्त्र', 'उत्तर', 'उ'] },
-    ],
-  },
-  'Ashtanga Sangraha': {
-    name: 'Ashtanga Sangraha',
-    totalChapters: 150,
-    sthanas: [
-      { name: 'Sutrasthana', maxChapters: 40, aliases: ['sutra', 'sūtra', 'सूत्रस्थान', 'सूत्र', 'सू'] },
-      { name: 'Sharirasthana', maxChapters: 12, aliases: ['sharira', 'śārīra', 'शारीरस्थान', 'शारीर', 'शा'] },
-      { name: 'Nidanasthana', maxChapters: 16, aliases: ['nidana', 'nidāna', 'निदानस्थान', 'निदान', 'नि'] },
-      { name: 'Chikitsasthana', maxChapters: 24, aliases: ['chikitsa', 'cikitsā', 'चिकित्सास्थान', 'चिकित्सा', 'चि'] },
-      { name: 'Kalpasthana', maxChapters: 8, aliases: ['kalpa', 'कल्पस्थान', 'कल्प', 'क'] },
-      { name: 'Uttaratantra', maxChapters: 50, aliases: ['uttaratantra', 'uttaratantra', 'uttara', 'uttar', 'उत्तरतन्त्र', 'उत्तरस्थान', 'उत्तर', 'उ'] },
-    ],
-  },
-  'Kashyapa Samhita': {
-    name: 'Kashyapa Samhita',
-    totalChapters: 120,
-    sthanas: [
-      { name: 'Sutrasthana', maxChapters: 30, aliases: ['sutra', 'sūtra', 'सूत्रस्थान', 'सूत्र', 'सू'] },
-      { name: 'Nidanasthana', maxChapters: 8, aliases: ['nidana', 'nidāna', 'निदानस्थान', 'निदान', 'नि'] },
-      { name: 'Vimanasthana', maxChapters: 8, aliases: ['vimana', 'vimāna', 'विमानस्थान', 'विमान', 'वि'] },
-      { name: 'Sharirasthana', maxChapters: 8, aliases: ['sharira', 'śārīra', 'शारीरस्थान', 'शारीर', 'शा'] },
-      { name: 'Indriyasthana', maxChapters: 12, aliases: ['indriya', 'इन्द्रियस्थान', 'इन्द्रिय', 'इन्'] },
-      { name: 'Chikitsasthana', maxChapters: 30, aliases: ['chikitsa', 'cikitsā', 'चिकित्सास्थान', 'चिकित्सा', 'चि'] },
-      { name: 'Siddhisthana', maxChapters: 12, aliases: ['siddhi', 'सिद्धिस्थान', 'सिद्धि', 'सि'] },
-      { name: 'Kalpasthana', maxChapters: 12, aliases: ['kalpa', 'कल्पस्थान', 'कल्प', 'क'] },
-      { name: 'Khilasthana', maxChapters: 80, aliases: ['khila', 'खिलस्थान', 'खिल', 'खि'] },
-    ],
-  },
-  'Madhava Nidana': {
-    name: 'Madhava Nidana',
-    totalChapters: 69,
-    sthanas: [
-      { name: 'Nidana chapters', maxChapters: 69, aliases: ['nidana', 'rogavinishchaya', 'निदान'] },
-    ],
-  },
-  'Sharangadhara Samhita': {
-    name: 'Sharangadhara Samhita',
-    totalChapters: 32,
-    sthanas: [
-      { name: 'Purva Khanda', maxChapters: 7, aliases: ['purva', 'पूर्वखण्ड', 'पूर्व'] },
-      { name: 'Madhyama Khanda', maxChapters: 12, aliases: ['madhyama', 'मध्यमखण्ड', 'मध्यम'] },
-      { name: 'Uttara Khanda', maxChapters: 13, aliases: ['uttara', 'उत्तरखण्ड', 'उत्तर'] },
-    ],
-  },
-  'Bhavaprakasha': {
-    name: 'Bhavaprakasha',
-    totalChapters: 96,
-    sthanas: [
-      { name: 'Purva Khanda', maxChapters: 6, aliases: ['purva', 'पूर्वखण्ड', 'पूर्व'] },
-      { name: 'Madhyama Khanda', maxChapters: 80, aliases: ['madhyama', 'मध्यमखण्ड', 'मध्यम'] },
-      { name: 'Uttara Khanda', maxChapters: 10, aliases: ['uttara', 'उत्तरखण्ड', 'उत्तर'] },
-    ],
-  },
-  'Dravyaguna': {
-    name: 'Dravyaguna',
-    totalChapters: 30,
-    sthanas: [
-      { name: 'Samanya Siddhanta', maxChapters: 10, aliases: ['samanya', 'सामान्य सिद्धान्त'] },
-      { name: 'Aushadhi Dravya', maxChapters: 20, aliases: ['aushadhi', 'औषधि द्रव्य'] },
-      { name: 'General', maxChapters: 1, aliases: ['general', 'सामान्य'] },
-    ],
-  },
-  'Rasashastra & Bhaishajya Kalpana': {
-    name: 'Rasashastra & Bhaishajya Kalpana',
-    totalChapters: 24,
-    sthanas: [
-      { name: 'Rasashastra', maxChapters: 14, aliases: ['rasashastra', 'रसशास्त्र'] },
-      { name: 'Bhaishajya Kalpana', maxChapters: 10, aliases: ['bhaishajya', 'भैषज्य कल्पना'] },
-      { name: 'General', maxChapters: 1, aliases: ['general', 'सामान्य'] },
-    ],
-  },
-  'Roga Nidana': {
-    name: 'Roga Nidana',
-    totalChapters: 22,
-    sthanas: [
-      { name: 'Roga Nidana', maxChapters: 14, aliases: ['roga', 'रोग निदान'] },
-      { name: 'Vikriti Vigyan', maxChapters: 8, aliases: ['vikriti', 'विकृति विज्ञान'] },
-      { name: 'General', maxChapters: 1, aliases: ['general', 'सामान्य'] },
-    ],
-  },
-  'Modern / Other': {
-    name: 'Modern / Other',
-    totalChapters: 3,
-    sthanas: [
-      { name: 'General / Other', maxChapters: 1, aliases: ['general', 'सामान्य', 'other'] },
-      { name: 'Modern Medicine', maxChapters: 1, aliases: ['modern', 'allopathy'] },
-      { name: 'Research Methodology', maxChapters: 1, aliases: ['research', 'अनुसंधान'] },
-    ],
-  },
-};
+// Central Samhita & BAMS Subject Schema (derived from src/data/syllabusTaxonomy.ts)
+export const CLASSICAL_SAMHITA_SCHEMA: Record<string, ClassicalSamhitaDefinition> =
+  SYLLABUS_SCHEMA_MAP;
 
-// Classical maximum chapter limits per Samhita & Sthana (backwards compatible map)
-export const SAMHITA_MAX_CHAPTERS: Record<string, Record<string, number>> = {
-  'Charaka Samhita': {
-    Sutrasthana: 30,
-    Nidanasthana: 8,
-    Vimanasthana: 8,
-    Sharirasthana: 8,
-    Indriyasthana: 12,
-    Chikitsasthana: 30,
-    Kalpasthana: 12,
-    Siddhisthana: 12,
-  },
-  'Sushruta Samhita': {
-    Sutrasthana: 46,
-    Nidanasthana: 16,
-    Sharirasthana: 10,
-    Chikitsasthana: 40,
-    Kalpasthana: 8,
-    Uttaratantra: 66,
-  },
-  'Ashtanga Hridaya': {
-    Sutrasthana: 30,
-    Sharirasthana: 6,
-    Nidanasthana: 16,
-    Chikitsasthana: 22,
-    Kalpasiddhisthana: 6,
-    Kalpasthana: 6,
-    Uttarasthana: 40,
-  },
-  'Ashtanga Sangraha': {
-    Sutrasthana: 40,
-    Sharirasthana: 12,
-    Nidanasthana: 16,
-    Chikitsasthana: 24,
-    Kalpasthana: 8,
-    Uttaratantra: 50,
-  },
-  'Kashyapa Samhita': {
-    Sutrasthana: 30,
-    Nidanasthana: 8,
-    Vimanasthana: 8,
-    Sharirasthana: 8,
-    Indriyasthana: 12,
-    Chikitsasthana: 30,
-    Siddhisthana: 12,
-    Kalpasthana: 12,
-    Khilasthana: 80,
-  },
-  'Madhava Nidana': {
-    'Nidana chapters': 69,
-    Nidana: 69,
-  },
-  'Sharangadhara Samhita': {
-    'Purva Khanda': 7,
-    'Madhyama Khanda': 12,
-    'Uttara Khanda': 13,
-  },
-  'Bhavaprakasha': {
-    'Purva Khanda': 6,
-    'Madhyama Khanda': 80,
-    'Uttara Khanda': 10,
-  },
-  'Dravyaguna': {
-    'Samanya Siddhanta': 10,
-    'Aushadhi Dravya': 20,
-    General: 1,
-  },
-  'Rasashastra & Bhaishajya Kalpana': {
-    Rasashastra: 14,
-    'Bhaishajya Kalpana': 10,
-    General: 1,
-  },
-  'Roga Nidana': {
-    'Roga Nidana': 14,
-    'Vikriti Vigyan': 8,
-    General: 1,
-  },
-  'Modern / Other': {
-    'General / Other': 1,
-    'Modern Medicine': 1,
-    'Research Methodology': 1,
-  },
-};
+// Maximum chapter limits per Samhita/Subject & Section
+export const SAMHITA_MAX_CHAPTERS: Record<string, Record<string, number>> =
+  SAMHITA_MAX_CHAPTERS_MAP;
 
 /**
  * Parses a chapter mapping string (e.g. "Charaka Samhita > Sutrasthana > Chapter 1")
@@ -664,31 +472,26 @@ export function parseChapterMappingString(mappingStr: string): {
   if (parts.length >= 3) {
     samhita = parts[0];
     sthana = parts[1];
-    chapter = parts[2];
+    chapter = parts.slice(2).join(' > ').trim();
   } else if (parts.length === 2) {
     samhita = parts[0];
     sthana = parts[1];
     chapter = 'Chapter 1';
   } else if (parts.length === 1 && parts[0]) {
-    const matched = EDIT_MODAL_SAMHITA_OPTIONS.find((s) =>
-      parts[0].toLowerCase().includes(s.toLowerCase())
-    );
-    if (matched) samhita = matched;
+    const matchedSubj = findTaxonomySubject(parts[0]);
+    if (matchedSubj) samhita = matchedSubj.name;
   }
 
-  // Canonical match for Samhita
-  const canonicalSamhita = EDIT_MODAL_SAMHITA_OPTIONS.find(
-    (s) => s.toLowerCase() === samhita.toLowerCase() || samhita.toLowerCase().includes(s.toLowerCase())
-  );
-  if (canonicalSamhita) {
-    samhita = canonicalSamhita;
+  // Canonical match for Samhita / Subject
+  const canonicalSubj = findTaxonomySubject(samhita);
+  if (canonicalSubj) {
+    samhita = canonicalSubj.name;
   } else if (
     samhita.toLowerCase().includes('uncategorized') ||
     samhita.toLowerCase().includes('needs review') ||
     !CLASSICAL_SAMHITA_SCHEMA[samhita]
   ) {
-    // If uncategorized or not in classical schema, check if Sthana can tell us which Samhita it belongs to
-    // e.g. "Uncategorized / Needs Review > Sutrasthana > Chapter 1"
+    // If uncategorized or not in schema, check if Sthana can tell us which Samhita it belongs to
     let inferredSamhita = 'Charaka Samhita';
     for (const opt of EDIT_MODAL_SAMHITA_OPTIONS) {
       const sch = CLASSICAL_SAMHITA_SCHEMA[opt];
@@ -707,7 +510,7 @@ export function parseChapterMappingString(mappingStr: string): {
     samhita = inferredSamhita;
   }
 
-  // Canonical match for Sthana
+  // Canonical match for Sthana / Section
   const schema = CLASSICAL_SAMHITA_SCHEMA[samhita];
   if (schema && schema.sthanas.length > 0) {
     const matchedSth = schema.sthanas.find(
@@ -723,17 +526,22 @@ export function parseChapterMappingString(mappingStr: string): {
     }
   }
 
-  // Ensure chapter is formatted as "Chapter N" or "General / All"
+  const isClassical = isClassicalSamhitaSubject(samhita);
+  // Format numeric chapters as "Chapter N"; preserve custom topic names on non-Samhita subjects
   if (/^\d+$/.test(chapter)) {
     chapter = `Chapter ${chapter}`;
-  } else if (!chapter.toLowerCase().startsWith('chapter') && !chapter.toLowerCase().includes('general')) {
+  } else if (
+    isClassical &&
+    !chapter.toLowerCase().startsWith('chapter') &&
+    !chapter.toLowerCase().includes('general')
+  ) {
     const num = chapter.match(/\d+/)?.[0];
     if (num) {
       chapter = `Chapter ${num}`;
     }
   }
 
-  return { samhita, sthana, chapter };
+  return { samhita, sthana, chapter: chapter || 'Chapter 1' };
 }
 
 /**
@@ -741,7 +549,9 @@ export function parseChapterMappingString(mappingStr: string): {
  * or null if the Sthana is impossible for that Samhita (e.g. Uttarasthana on Charaka).
  */
 export function getCanonicalSthana(samhitaName: string, sthanaName: string): SthanaDefinition | null {
-  const samhitaDef = CLASSICAL_SAMHITA_SCHEMA[samhitaName];
+  const canonicalSubj = findTaxonomySubject(samhitaName);
+  const resolvedName = canonicalSubj?.name || samhitaName;
+  const samhitaDef = CLASSICAL_SAMHITA_SCHEMA[resolvedName];
   if (!samhitaDef) return null;
   const cleanSth = (sthanaName || '').trim().toLowerCase();
   for (const sth of samhitaDef.sthanas) {
@@ -755,29 +565,32 @@ export function getCanonicalSthana(samhitaName: string, sthanaName: string): Sth
 }
 
 /**
- * Verifies if a chapter tag is a valid classical tag:
- * - Must be formatted as "Subject > Sthana > Chapter N"
- * - N must be a valid number >= 1
- * - If the Samhita is in CLASSICAL_SAMHITA_SCHEMA:
- *   - Sthana must be a valid canonical Sthana
- *   - N must not exceed the classical maxChapters for that Sthana
+ * Verifies if a chapter tag is valid:
+ * - Must be formatted as "Subject > Sthana > Chapter/Topic"
+ * - Classical Samhitas: must use a valid classical Sthana & chapter number <= maxChapters
+ * - Non-Samhita BAMS Subjects: allows valid section + Chapter 1–30 OR custom topic name (e.g. "Osteology / Asthi Sharir")
  */
 export function isValidClassicalTag(tag?: string): boolean {
   if (!tag || !tag.includes('>')) return false;
   const parts = tag.split('>').map((p) => p.trim());
   if (parts.length < 3) return false;
   const [samhita, sthana, chapterStr] = parts;
+  if (!chapterStr) return false;
+
+  const isClassical = isClassicalSamhitaSubject(samhita);
+  if (!isClassical) {
+    // Allow non-Samhita BAMS subjects with any non-empty topic or Chapter 1-30
+    return true;
+  }
+
   const chMatch = chapterStr.match(/(\d+)/);
   if (!chMatch) return false;
   const chNum = parseInt(chMatch[1], 10);
   if (chNum < 1) return false;
 
-  const schema = CLASSICAL_SAMHITA_SCHEMA[samhita];
-  if (schema) {
-    const canonical = getCanonicalSthana(samhita, sthana);
-    if (!canonical) return false; // Impossible sthana for this Samhita
-    if (chNum > canonical.maxChapters) return false; // Impossible chapter number
-  }
+  const canonical = getCanonicalSthana(samhita, sthana);
+  if (!canonical) return false;
+  if (chNum > canonical.maxChapters) return false;
   return true;
 }
 
