@@ -2231,7 +2231,6 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
       {/* Action Toolbar */}
       <View style={styles.toolbarRow}>
-        <View style={styles.toolbarLeft}>
           {/* Add New Question */}
           <TouchableOpacity
             style={styles.btnPrimary}
@@ -2353,7 +2352,6 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
               )}
             </TouchableOpacity>
           )}
-        </View>
       </View>
 
       {/* ============================================================== */}
@@ -5449,6 +5447,7 @@ const styles = StyleSheet.create({
     gap: 8,
     width: '100%',
     maxWidth: '100%',
+    minWidth: 0,
     overflow: 'visible' as any,
   },
   toolbarLeft: {

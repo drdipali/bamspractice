@@ -201,8 +201,9 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     // Wait for Question Management CMS list to finish loading
     await expect(page.getByText(/Cloud Question Bank/i)).toBeVisible({ timeout: 20_000 });
 
-    // Verify Row A toolbar buttons and Row B filter pills wrap & stay strictly inside viewport
+    // Verify Row A toolbar buttons and Row B filter pills wrap & stay strictly inside viewport & container
     const viewport = page.viewportSize()!;
+    const qmContainerBox = await page.locator('[aria-label="Auto-Fix Chapter Tags from Citations"]').locator('..').locator('..').boundingBox();
     const rowATexts = [
       '+ Add New Question',
       'Upload Excel / CSV',
@@ -218,6 +219,9 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
       expect(box!.x + box!.width).toBeLessThanOrEqual(viewport.width + 1);
+      if (qmContainerBox) {
+        expect(box!.x + box!.width).toBeLessThanOrEqual(qmContainerBox.x + qmContainerBox.width + 1);
+      }
       rowAYs.add(Math.round(box!.y / 10));
     }
     if (viewport.width <= 450) {

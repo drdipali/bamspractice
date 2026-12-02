@@ -358,7 +358,7 @@ export const AdminDashboard: React.FC = () => {
         )}
       </ScrollView>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView style={styles.mainScroll} contentContainerStyle={styles.scrollContent}>
         {activeTab === 'cms' ? (
           <QuestionManagement onOpenAISettings={() => setIsAISettingsOpen(true)} />
         ) : activeTab === 'blueprint' ? (
@@ -999,10 +999,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: '#92400E',
   },
+  mainScroll: {
+    flex: 1,
+    width: '100%',
+    maxWidth: '100%',
+  },
   scrollContent: {
     padding: 12,
     maxWidth: 1000,
     width: '100%',
+    minWidth: 0,
     alignSelf: 'center',
   },
   metricsGrid: {
