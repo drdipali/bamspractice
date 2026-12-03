@@ -139,19 +139,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCloudSyncError(err);
       }
 
-      // 1. Load lightweight chapter counts summary without downloading full 30,000 question bank
-      const chList = await backend.getChapters(forceCloudSync);
+      // Always fetch fresh lightweight chapter counts & custom topics (never serve stale summary after Admin edits)
+      await backend.clearChapterCaches();
+      await backend.getSyllabusTopics(true).catch(() => []);
+      const chList = await backend.getChapters(true);
       setChapters(chList);
 
-      // 2. Only build full in-memory questions map if forceCloudSync was requested or questions are already in memory
+      // Update in-memory questions map cleanly
       const qList = await backend.getQuestions();
-      if (qList.length > 0) {
-        const qMap: Record<string | number, Question> = {};
-        qList.forEach((q) => {
-          qMap[q.id] = q;
-        });
-        setAllQuestions((prev) => ({ ...prev, ...qMap }));
-      }
+      const qMap: Record<string | number, Question> = {};
+      qList.forEach((q) => {
+        qMap[q.id] = q;
+      });
+      setAllQuestions(qMap);
     } catch (e: any) {
       console.warn('Error refreshing cloud questions:', e);
       setCloudSyncError(e?.message || 'Failed to sync cloud questions.');
@@ -342,19 +342,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       // Resolve selected chapters to exact canonical Cloud DB chapter_mapping strings
       const exactTags = selectedChapters
-        .map((id) => {
-          const ch = chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id));
-          if (ch) {
-            const chNum = typeof ch.n === 'number'
-              ? ch.n
-              : (String(ch.n).match(/\d+/) ? String(ch.n).match(/\d+/)![0] : ch.n);
-            const chLabel = chNum
-              ? `Chapter ${chNum}`
-              : (ch.name.toLowerCase().startsWith('chapter') ? ch.name : `Chapter ${ch.name}`);
-            return `${ch.sam} > ${ch.sth} > ${chLabel}`;
-          }
-          return resolveExactChapterMapping(id, chapters);
-        })
+        .map((id) => resolveExactChapterMapping(id, chapters))
         .filter((t): t is string => Boolean(t) && !t.includes('...') && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'));
 
       // Query database dynamically for questions matching selected chapters

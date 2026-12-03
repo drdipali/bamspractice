@@ -475,8 +475,23 @@ export function parseChapterMappingString(mappingStr: string): {
     chapter = parts.slice(2).join(' > ').trim();
   } else if (parts.length === 2) {
     samhita = parts[0];
-    sthana = parts[1];
-    chapter = 'Chapter 1';
+    const second = parts[1];
+    const subjDef = findTaxonomySubject(samhita);
+    const matchesKnownSthana = subjDef?.sthanas.some(
+      (s) =>
+        s.name.toLowerCase() === second.toLowerCase() ||
+        s.aliases?.some((a) => a.toLowerCase() === second.toLowerCase())
+    );
+    if (matchesKnownSthana) {
+      sthana = second;
+      chapter = 'Chapter 1';
+    } else {
+      // 2-level custom topic mapping e.g. "Rachana Sharir (Anatomy) > Osteology"
+      sthana = subjDef?.isClassicalSamhita
+        ? subjDef.sthanas[0]?.name || 'General / Full Subject'
+        : 'Topic-Wise';
+      chapter = second;
+    }
   } else if (parts.length === 1 && parts[0]) {
     const matchedSubj = findTaxonomySubject(parts[0]);
     if (matchedSubj) samhita = matchedSubj.name;
@@ -572,19 +587,30 @@ export function getCanonicalSthana(samhitaName: string, sthanaName: string): Sth
  */
 export function isValidClassicalTag(tag?: string): boolean {
   if (!tag || !tag.includes('>')) return false;
-  const parts = tag.split('>').map((p) => p.trim());
-  if (parts.length < 3) return false;
-  const [samhita, sthana, chapterStr] = parts;
-  if (!chapterStr) return false;
+  const parts = tag.split('>').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return false;
 
+  const samhita = parts[0];
   const isClassical = isClassicalSamhitaSubject(samhita);
   if (!isClassical) {
-    // Allow non-Samhita BAMS subjects with any non-empty topic or Chapter 1-30
-    return true;
+    // Allow 2-level (Subject > Topic) or 3-level non-Samhita BAMS tags
+    return parts.length >= 2 && Boolean(parts[parts.length - 1]);
   }
 
+  // Minor Samhita 2-level custom topic (e.g. "Bhavaprakasha > Guduchyadi Varga")
+  const subj = findTaxonomySubject(samhita);
+  if (subj && subj.groupIndex === 1 && parts.length === 2) {
+    return Boolean(parts[1]);
+  }
+
+  if (parts.length < 3) return false;
+  const sthana = parts[1];
+  const chapterStr = parts[2];
   const chMatch = chapterStr.match(/(\d+)/);
-  if (!chMatch) return false;
+  if (!chMatch) {
+    // Allow non-numeric custom topics inside minor Samhitas
+    return Boolean(subj && subj.groupIndex === 1 && chapterStr);
+  }
   const chNum = parseInt(chMatch[1], 10);
   if (chNum < 1) return false;
 
@@ -592,6 +618,12 @@ export function isValidClassicalTag(tag?: string): boolean {
   if (!canonical) return false;
   if (chNum > canonical.maxChapters) return false;
   return true;
+}
+
+export function isUncategorizedQuestion(q: Question | any): boolean {
+  if (!q) return false;
+  const tag = String(q.chapter_mapping || q.chapterName || q.ch || '').toLowerCase();
+  return tag.includes('uncategorized') || tag.includes('needs review');
 }
 
 /**
@@ -1278,29 +1310,36 @@ export function resolveExactChapterMapping(
   });
 
   if (matchedCh) {
+    if (matchedCh.exactMapping) {
+      return matchedCh.exactMapping;
+    }
     const chNum = typeof matchedCh.n === 'number'
       ? matchedCh.n
-      : (String(matchedCh.n).match(/\d+/) ? String(matchedCh.n).match(/\d+/)![0] : matchedCh.n);
-    const chLabel = chNum
-      ? `Chapter ${chNum}`
-      : (matchedCh.name.toLowerCase().startsWith('chapter') ? matchedCh.name : `Chapter ${matchedCh.name}`);
-    return `${matchedCh.sam} > ${matchedCh.sth} > ${chLabel}`;
+      : (String(matchedCh.n).match(/\d+/) ? String(matchedCh.n).match(/\d+/)![0] : null);
+    if (chNum) {
+      return `${matchedCh.sam} > ${matchedCh.sth} > Chapter ${chNum}`;
+    }
+    if (matchedCh.sth === matchedCh.name) {
+      return `${matchedCh.sam} > ${matchedCh.name}`;
+    }
+    return `${matchedCh.sam} > ${matchedCh.sth} > ${matchedCh.name}`;
   }
 
-  // 2. Normalize display strings like 'Charaka Samhita › Sutrasthana › Ch 16' or 'Charaka Samhita > Sutrasthana > 16'
-  const normalized = strId.replace(/[›→\/]/g, '>').replace(/\s+/g, ' ').trim();
+  // 2. Normalize display strings like 'Charaka Samhita › Sutrasthana › Ch 16' (never split on '/' inside topic names!)
+  const normalized = strId.replace(/[›→]/g, '>').replace(/\s*>\s*/g, ' > ').trim();
   const parts = normalized.split('>').map((s) => s.trim()).filter(Boolean);
   if (parts.length >= 3) {
     const sam = parts[0];
     const sth = parts[1];
-    let chPart = parts.slice(2).join(' ').trim();
-    const numMatch = chPart.match(/(\d+)/);
+    let chPart = parts.slice(2).join(' > ').trim();
+    const numMatch = chPart.match(/^(?:ch\.?|chapter)?\s*(\d+)$/i);
     if (numMatch) {
       chPart = `Chapter ${numMatch[1]}`;
-    } else if (!chPart.toLowerCase().startsWith('chapter')) {
-      chPart = `Chapter ${chPart}`;
     }
     return `${sam} > ${sth} > ${chPart}`;
+  }
+  if (parts.length === 2) {
+    return `${parts[0]} > ${parts[1]}`;
   }
 
   return strId;

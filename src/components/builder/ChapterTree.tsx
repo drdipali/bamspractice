@@ -276,16 +276,106 @@ export const ChapterTree: React.FC = () => {
                           </View>
                         </View>
 
-                        {/* Level 2: Sthanas */}
-                        {isExpanded &&
-                          samhita.sthanas.map((sthana, ti) => {
+                        {/* Level 2: Sthanas & Custom Topics */}
+                        {isExpanded && (() => {
+                          const canonicalSthanaNames = samhita.sthanas.map((st) => st[0]);
+                          const dynamicSthanas = Array.from(
+                            new Set(
+                              samhitaChapters
+                                .map((c) => c.sth)
+                                .filter((sthName) => !canonicalSthanaNames.includes(sthName))
+                            )
+                          );
+                          const allSectionNames = [...canonicalSthanaNames, ...dynamicSthanas];
+
+                          return allSectionNames.map((sectionName, ti) => {
                             const sthanaKey = `${si}-${ti}`;
-                            const lookupKey = `${samhita.name}:::${sthana[0]}`;
+                            const lookupKey = `${samhita.name}:::${sectionName}`;
+                            const isDynamicTopicSection = !canonicalSthanaNames.includes(sectionName);
                             const sthanaChapters = (
                               chaptersBySamhitaAndSthana[lookupKey] || []
                             ).filter((c) => matchesSearch(c, searchTerms));
 
                             if (sthanaChapters.length === 0) return null;
+
+                            // 2-Level Custom Topic Row (e.g. "Rachana Sharir (Anatomy) > Osteology")
+                            const isSingleTwoLevelTopic =
+                              isDynamicTopicSection &&
+                              sthanaChapters.length === 1 &&
+                              sthanaChapters[0].sth === sthanaChapters[0].name;
+
+                            if (isSingleTwoLevelTopic) {
+                              const topicCh = sthanaChapters[0];
+                              const verifiedQs = topicCh.qs.filter(
+                                (q) => isQuestionChapterVerified(q) && isValidQuestion(q)
+                              );
+                              const allValidQs = topicCh.qs.filter(isValidQuestion);
+                              const verifiedCount =
+                                topicCh.verifiedCount !== undefined
+                                  ? topicCh.verifiedCount
+                                  : verifiedQs.length;
+                              const totalCount =
+                                topicCh.totalCount !== undefined
+                                  ? topicCh.totalCount
+                                  : topicCh.verifiedCount !== undefined
+                                  ? topicCh.verifiedCount
+                                  : allValidQs.length;
+                              const hasVerified = verifiedCount > 0;
+                              const isVisibleTopic = isChapterVerifiedOnly ? hasVerified : totalCount > 0;
+                              if (!isVisibleTopic) return null;
+
+                              const isChSelected = selectedChapters.includes(topicCh.id);
+                              return (
+                                <TouchableOpacity
+                                  key={topicCh.id}
+                                  style={[
+                                    styles.rowLevel2,
+                                    isChSelected && styles.rowLevel3Selected,
+                                  ]}
+                                  onPress={() => toggleChapter(topicCh.id)}
+                                  activeOpacity={0.7}
+                                >
+                                  <View style={{ width: 22 }} />
+                                  <View
+                                    style={[
+                                      styles.checkboxBoxSmall,
+                                      isChSelected && styles.checkboxBoxActive,
+                                    ]}
+                                  >
+                                    {isChSelected && <View style={styles.checkboxCheckmarkSmall} />}
+                                  </View>
+                                  <Text
+                                    style={[
+                                      styles.sthanaLabel,
+                                      isChSelected && styles.chapterLabelSelected,
+                                    ]}
+                                    numberOfLines={1}
+                                  >
+                                    {topicCh.name}
+                                  </Text>
+                                  <View
+                                    style={[
+                                      styles.mcqPillVerified,
+                                      !isChapterVerifiedOnly && styles.mcqPill,
+                                    ]}
+                                  >
+                                    {isChapterVerifiedOnly && (
+                                      <Check size={10} color="#15803D" strokeWidth={3} />
+                                    )}
+                                    <Text
+                                      style={[
+                                        styles.mcqPillVerifiedText,
+                                        !isChapterVerifiedOnly && styles.mcqPillText,
+                                      ]}
+                                    >
+                                      {isChapterVerifiedOnly
+                                        ? `${verifiedCount} Verified`
+                                        : `${totalCount} MCQs`}
+                                    </Text>
+                                  </View>
+                                </TouchableOpacity>
+                              );
+                            }
 
                             const availableSthanaChapterIds = sthanaChapters
                               .filter((c) =>
@@ -325,7 +415,7 @@ export const ChapterTree: React.FC = () => {
                               query.trim().length > 0 || !!openSections[sthanaKey];
 
                             return (
-                              <View key={sthana[0]} style={styles.sthanaBlock}>
+                              <View key={sectionName} style={styles.sthanaBlock}>
                                 {/* Level 2: Sthana Row */}
                                 <View style={styles.rowLevel2}>
                                   <TouchableOpacity
@@ -344,7 +434,7 @@ export const ChapterTree: React.FC = () => {
                                     onPress={() => {
                                       if (isChapterVerifiedOnly && availableSthanaChapterIds.length === 0) {
                                         alert(
-                                          `No verified questions available in ${sthana[0]} yet (Coming Soon).`
+                                          `No verified questions available in ${sectionName} yet (Coming Soon).`
                                         );
                                         return;
                                       }
@@ -367,7 +457,7 @@ export const ChapterTree: React.FC = () => {
                                       )}
                                     </View>
                                     <Text style={styles.sthanaLabel} numberOfLines={1}>
-                                      {sthana[0]}
+                                      {sectionName}
                                     </Text>
                                   </TouchableOpacity>
 
@@ -413,6 +503,11 @@ export const ChapterTree: React.FC = () => {
                                     const isChapterSelectable =
                                       isChapterVerifiedOnly ? hasVerified : totalCount > 0;
 
+                                    const chapterDisplayTitle =
+                                      typeof chapter.n === 'number' || /^\d+$/.test(String(chapter.n))
+                                        ? `Chapter ${chapter.n}`
+                                        : chapter.name;
+
                                     return (
                                       <TouchableOpacity
                                         key={chapter.id}
@@ -424,7 +519,7 @@ export const ChapterTree: React.FC = () => {
                                         onPress={() => {
                                           if (isChapterVerifiedOnly && !hasVerified) {
                                             alert(
-                                              `Chapter ${chapter.n} does not have verified questions yet (Coming Soon). Switch to "Mixed & Mock Tests" at the top to access the full question bank.`
+                                              `${chapterDisplayTitle} does not have verified questions yet (Coming Soon). Switch to "Mixed & Mock Tests" at the top to access the full question bank.`
                                             );
                                             return;
                                           }
@@ -452,7 +547,7 @@ export const ChapterTree: React.FC = () => {
                                           ]}
                                           numberOfLines={1}
                                         >
-                                          Chapter {chapter.n}
+                                          {chapterDisplayTitle}
                                         </Text>
 
                                         <View style={styles.chapterRightRow}>
@@ -497,7 +592,8 @@ export const ChapterTree: React.FC = () => {
                                   })}
                               </View>
                             );
-                          })}
+                          });
+                        })()}
                       </View>
                     );
                   })}

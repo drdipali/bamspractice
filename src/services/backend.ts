@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { UserRecord, QuizAttemptRecord, StaffAccount } from '../types/auth';
-import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentProgressLog } from '../types';
+import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentProgressLog, SyllabusTopic } from '../types';
 import { INITIAL_SEED_QUESTIONS } from './seedQuestions';
 import { ALL_CHAPTERS, RAW_TREE } from '../constants/syllabusData';
 import { findTaxonomySubject } from '../data/syllabusTaxonomy';
@@ -44,6 +44,7 @@ const CACHE_VERSION_KEY = 'bams_cache_v3';
 const MANUALLY_VERIFIED_KEY = 'bams_manually_verified_v1';
 const MOCK_BLUEPRINT_STORAGE_KEY = 'bams_mock_blueprint_v1';
 const STUDENT_PROGRESS_STORAGE_KEY = 'bams_student_progress_logs_v1';
+const SYLLABUS_TOPICS_STORAGE_KEY = 'bams_syllabus_topics_v1';
 const FALLBACK_DEFAULT_SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1-3E3lVtbN-rAQ69FRb8xric5KsV48TPVbctyxahSu5s/edit?usp=sharing';
 
@@ -295,7 +296,7 @@ function normalizeChapterLookupKey(raw: string): string {
   if (!raw) return '';
   return raw
     .toLowerCase()
-    .replace(/[›→\/\-]/g, '>')
+    .replace(/[›→]/g, '>')
     .replace(/\s*>\s*/g, ' > ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -423,12 +424,13 @@ export function buildChaptersFromSummary(
       chapterMap[normKey.replace(/>\s*chapter\s*(\d+)/i, '> $1')];
 
     if (!target && rawTag) {
-      const parts = rawTag.split(/[>›→\/]/).map((s: string) => s.trim()).filter(Boolean);
+      const parts = rawTag.split(/[>›→]/).map((s: string) => s.trim()).filter(Boolean);
       if (parts.length >= 2) {
         const rawSubj = parts[0];
         const rawSth = parts[1];
-        const rawCh = parts.slice(2).join(' ') || parts[1];
-        const numMatch = rawCh.match(/(\d+)/);
+        const isTwoPart = parts.length === 2;
+        const rawCh = isTwoPart ? parts[1] : parts.slice(2).join(' > ').trim();
+        const numMatch = rawCh.match(/^(?:ch\.?|chapter)?\s*(\d+)$/i);
         const chNum = numMatch ? parseInt(numMatch[1], 10) : null;
 
         const normSubj = normalizeSubjectAlias(rawSubj);
@@ -444,7 +446,9 @@ export function buildChaptersFromSummary(
         if (!target) {
           const matchedSam = RAW_TREE.find((s: SamhitaDef) => normalizeSubjectAlias(s.name) === normSubj);
           if (matchedSam) {
-            const matchedSth = matchedSam.sthanas.find((st) => normalizeSthanaKey(st[0]) === normSth);
+            const matchedSth = isTwoPart
+              ? undefined
+              : matchedSam.sthanas.find((st) => normalizeSthanaKey(st[0]) === normSth);
             const canonicalSth = matchedSth ? matchedSth[0] : rawSth;
             const chName = chNum !== null && chNum > 0 ? `Chapter ${chNum}` : rawCh;
 
@@ -464,12 +468,14 @@ export function buildChaptersFromSummary(
                 sth: canonicalSth,
                 n: chNum || chName,
                 key: `${matchedSam.name}-${canonicalSth}`,
+                exactMapping: rawTag,
                 qs: [],
                 verifiedCount: counts.verifiedCount,
                 totalCount: counts.totalCount,
               };
               baseChapters.push(target);
               chapterMap[newId] = target;
+              registerKey(rawTag, target);
               registerKey(`${target.sam} > ${target.sth} > ${target.name}`, target);
             }
           }
@@ -478,6 +484,13 @@ export function buildChaptersFromSummary(
     }
 
     if (target) {
+      if (!target.exactMapping && rawTag.includes('>')) {
+        // Keep exact remote tag if dynamic or custom
+        if (String(target.id).startsWith('dyn_') || String(target.id).startsWith('custom_')) {
+          target.exactMapping = rawTag;
+        }
+      }
+      registerKey(rawTag, target);
       target.verifiedCount = Math.max(target.verifiedCount || 0, counts.verifiedCount);
       target.totalCount = Math.max(target.totalCount || 0, counts.totalCount);
     } else {
@@ -600,6 +613,7 @@ class BackendService {
   private manuallyVerifiedIds: Set<string> = new Set();
   private mockBlueprint: MockBlueprintItem[] = [];
   private staffAccounts: StaffAccount[] = [];
+  private syllabusTopics: SyllabusTopic[] = [];
   private isInitialized = false;
   private lastCloudSyncError: string | null = null;
   private isSyncingFromCloud: boolean = false;
@@ -607,6 +621,10 @@ class BackendService {
 
   getLastCloudSyncError(): string | null {
     return this.lastCloudSyncError;
+  }
+
+  async clearChapterCaches(): Promise<void> {
+    await clearAllChapterCaches().catch(() => {});
   }
 
   /**
@@ -922,6 +940,7 @@ class BackendService {
 
       // Remove legacy bulky key if present
       await AsyncStorage.removeItem(QUESTIONS_STORAGE_KEY).catch(() => {});
+    await clearAllChapterCaches().catch(() => {});
 
       const isManualCheck = (id: string, qObj: Question): boolean => {
         return Boolean(
@@ -2333,6 +2352,8 @@ class BackendService {
     if (custom.length > 0) {
       await setStoredQuestions(this.questions);
     }
+    // Invalidate Student Portal cached chapter summary & chapter questions immediately
+    await clearAllChapterCaches().catch(() => {});
 
     // 2. Persist ONLY lightweight metadata in AsyncStorage / localStorage
     try {
@@ -2346,7 +2367,8 @@ class BackendService {
       await AsyncStorage.removeItem(CUSTOM_QUESTIONS_STORAGE_KEY).catch(() => {});
       await AsyncStorage.removeItem('bams_custom_questions_v1').catch(() => {});
       await AsyncStorage.removeItem(QUESTIONS_STORAGE_KEY).catch(() => {});
-      await AsyncStorage.setItem(CACHE_VERSION_KEY, 'ready').catch(() => {});
+    await clearAllChapterCaches().catch(() => {});
+      await AsyncStorage.setItem(CACHE_VERSION_KEY, Date.now().toString()).catch(() => {});
     } catch (e) {
       console.warn('[SafeStorage] Metadata localStorage write ignored:', e);
     }
@@ -2361,18 +2383,51 @@ class BackendService {
       ? (this.currentUser?.name || this.currentUser?.username || 'Editor')
       : (questionData.created_by || questionData.createdBy);
     const isVerified = isEditor ? false : Boolean(questionData.is_chapter_verified ?? questionData.isChapterVerified);
+    const resolvedMapping = questionData.chapterName || String(questionData.ch || '');
 
     const newQuestion: Question = {
       id,
       ...questionData,
-      ch: questionData.chapterName || questionData.ch,
-      chapterName: questionData.chapterName || questionData.ch.toString(),
+      ch: resolvedMapping,
+      chapterName: resolvedMapping,
       is_chapter_verified: isVerified,
       isChapterVerified: isVerified,
       created_by: creatorName || undefined,
       createdBy: creatorName || undefined,
       createdAt: new Date().toISOString(),
     };
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { error } = await client.from('questions').insert([
+        {
+          id: newQuestion.id,
+          ch: newQuestion.ch,
+          chapterName: newQuestion.chapterName,
+          chapter_mapping: newQuestion.chapterName,
+          questionType: newQuestion.questionType,
+          d: newQuestion.d,
+          c: newQuestion.c,
+          stem: newQuestion.stem,
+          o: newQuestion.o,
+          r: newQuestion.r || null,
+          explanation: newQuestion.explanation || null,
+          assertionText: newQuestion.assertionText || null,
+          reasonText: newQuestion.reasonText || null,
+          statement1: newQuestion.statement1 || null,
+          statement2: newQuestion.statement2 || null,
+          matchPairs: newQuestion.matchPairs || null,
+          hi: newQuestion.hi || null,
+          is_chapter_verified: isVerified,
+          is_manually_verified: true,
+          created_by: newQuestion.created_by || null,
+          createdAt: newQuestion.createdAt,
+        },
+      ]);
+      if (error) {
+        throw new Error(`Failed to save question to Supabase: ${error.message}`);
+      }
+    }
 
     this.questions.unshift(newQuestion);
     await this.persistCustomQuestions();
@@ -2416,11 +2471,255 @@ class BackendService {
     });
 
     if (addedQuestions.length > 0) {
+      if (isRemoteSupabaseConfigured()) {
+        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        for (let i = 0; i < addedQuestions.length; i += 100) {
+          const chunk = addedQuestions.slice(i, i + 100).map((q) => ({
+            id: q.id,
+            ch: q.ch,
+            chapterName: q.chapterName,
+            chapter_mapping: q.chapterName,
+            questionType: q.questionType,
+            d: q.d,
+            c: q.c,
+            stem: q.stem,
+            o: q.o,
+            r: q.r || null,
+            explanation: q.explanation || null,
+            assertionText: q.assertionText || null,
+            reasonText: q.reasonText || null,
+            statement1: q.statement1 || null,
+            statement2: q.statement2 || null,
+            matchPairs: q.matchPairs || null,
+            hi: q.hi || null,
+            is_chapter_verified: q.is_chapter_verified,
+            is_manually_verified: true,
+            created_by: q.created_by || null,
+            createdAt: q.createdAt,
+          }));
+          const { error } = await client.from('questions').insert(chunk);
+          if (error) {
+            throw new Error(`Failed to upload questions batch to Supabase: ${error.message}`);
+          }
+        }
+      }
+
       this.questions = [...addedQuestions, ...this.questions];
       await this.persistCustomQuestions();
     }
 
     return { added: addedQuestions.length, errors };
+  }
+
+  // ==========================================
+  // SYLLABUS CUSTOM TOPICS (SUPABASE-BACKED)
+  // ==========================================
+
+  async getSyllabusTopics(force = false): Promise<SyllabusTopic[]> {
+    await this.initialize();
+
+    if (this.syllabusTopics.length === 0 || force) {
+      const stored = await AsyncStorage.getItem(SYLLABUS_TOPICS_STORAGE_KEY).catch(() => null);
+      if (stored) {
+        try {
+          const parsed = JSON.parse(stored);
+          if (Array.isArray(parsed)) this.syllabusTopics = parsed;
+        } catch {}
+      }
+    }
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { data, error } = await client
+        .from('syllabus_topics')
+        .select('*')
+        .order('created_at', { ascending: true });
+
+      if (error) {
+        throw new Error(`Failed to fetch syllabus_topics from Supabase: ${error.message}`);
+      }
+
+      if (data) {
+        this.syllabusTopics = data as SyllabusTopic[];
+        await AsyncStorage.setItem(
+          SYLLABUS_TOPICS_STORAGE_KEY,
+          JSON.stringify(this.syllabusTopics)
+        ).catch(() => {});
+      }
+    }
+
+    return [...this.syllabusTopics];
+  }
+
+  async addSyllabusTopic(parentSubject: string, topicName: string): Promise<SyllabusTopic> {
+    await this.initialize();
+    const cleanParent = (parentSubject || '').trim();
+    const cleanTopic = (topicName || '').trim();
+    if (!cleanParent || !cleanTopic) {
+      throw new Error('Both Subject and Topic name are required.');
+    }
+
+    const topics = await this.getSyllabusTopics().catch(() => [...this.syllabusTopics]);
+    const dup = topics.find(
+      (t) =>
+        t.parent_subject.toLowerCase() === cleanParent.toLowerCase() &&
+        t.topic_name.toLowerCase() === cleanTopic.toLowerCase()
+    );
+    if (dup) {
+      return dup;
+    }
+
+    const nowIso = new Date().toISOString();
+    let created: SyllabusTopic = {
+      id: `topic_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      parent_subject: cleanParent,
+      topic_name: cleanTopic,
+      created_at: nowIso,
+    };
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { data, error } = await client
+        .from('syllabus_topics')
+        .insert([{ id: created.id, parent_subject: cleanParent, topic_name: cleanTopic }])
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error(`Failed to save topic in Supabase: ${error.message}`);
+      }
+      if (data) {
+        created = data as SyllabusTopic;
+      }
+    }
+
+    this.syllabusTopics = [...this.syllabusTopics, created];
+    await AsyncStorage.setItem(
+      SYLLABUS_TOPICS_STORAGE_KEY,
+      JSON.stringify(this.syllabusTopics)
+    ).catch(() => {});
+    await clearAllChapterCaches().catch(() => {});
+
+    return created;
+  }
+
+  async renameSyllabusTopic(params: {
+    id?: string;
+    parentSubject: string;
+    oldTopicName: string;
+    newTopicName: string;
+    exactOldMapping?: string;
+  }): Promise<number> {
+    await this.initialize();
+    const cleanParent = params.parentSubject.trim();
+    const oldName = params.oldTopicName.trim();
+    const newName = params.newTopicName.trim();
+    if (!cleanParent || !oldName || !newName) {
+      throw new Error('New topic name cannot be empty.');
+    }
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { error } = await client
+        .from('syllabus_topics')
+        .update({ topic_name: newName })
+        .eq('parent_subject', cleanParent)
+        .eq('topic_name', oldName);
+      if (error) {
+        throw new Error(`Failed to rename topic in Supabase: ${error.message}`);
+      }
+    }
+
+    this.syllabusTopics = this.syllabusTopics.map((t) =>
+      (params.id && t.id === params.id) ||
+      (t.parent_subject.toLowerCase() === cleanParent.toLowerCase() &&
+        t.topic_name.toLowerCase() === oldName.toLowerCase())
+        ? { ...t, topic_name: newName }
+        : t
+    );
+    await AsyncStorage.setItem(
+      SYLLABUS_TOPICS_STORAGE_KEY,
+      JSON.stringify(this.syllabusTopics)
+    ).catch(() => {});
+
+    const oldMapping = params.exactOldMapping || `${cleanParent} > ${oldName}`;
+    const oldParts = oldMapping.split('>').map((s) => s.trim());
+    const newMapping =
+      oldParts.length >= 3
+        ? `${oldParts[0]} > ${oldParts[1]} > ${newName}`
+        : `${cleanParent} > ${newName}`;
+
+    const matchingQuestions = this.questions.filter((q) => {
+      const tag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '').trim();
+      return tag.toLowerCase() === oldMapping.toLowerCase();
+    });
+
+    if (matchingQuestions.length > 0) {
+      await this.updateQuestionsBatch(
+        matchingQuestions.map((q) => ({
+          id: q.id,
+          patch: {
+            ch: newMapping,
+            chapterName: newMapping,
+            chapter_mapping: newMapping,
+          } as any,
+        }))
+      );
+    } else {
+      await clearAllChapterCaches().catch(() => {});
+    }
+
+    return matchingQuestions.length;
+  }
+
+  async deleteSyllabusTopic(params: {
+    id?: string;
+    parentSubject: string;
+    topicName: string;
+    exactMapping?: string;
+  }): Promise<void> {
+    await this.initialize();
+    const targetTag = (
+      params.exactMapping || `${params.parentSubject.trim()} > ${params.topicName.trim()}`
+    ).toLowerCase();
+    const hasQuestions = this.questions.some((q) => {
+      const tag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '')
+        .trim()
+        .toLowerCase();
+      return tag === targetTag;
+    });
+
+    if (hasQuestions) {
+      throw new Error(
+        'Cannot delete a topic that still contains questions. Move or delete the questions first.'
+      );
+    }
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { error } = await client
+        .from('syllabus_topics')
+        .delete()
+        .eq('parent_subject', params.parentSubject.trim())
+        .eq('topic_name', params.topicName.trim());
+      if (error) {
+        throw new Error(`Failed to delete topic in Supabase: ${error.message}`);
+      }
+    }
+
+    this.syllabusTopics = this.syllabusTopics.filter(
+      (t) =>
+        !(
+          (params.id && t.id === params.id) ||
+          (t.parent_subject.toLowerCase() === params.parentSubject.trim().toLowerCase() &&
+            t.topic_name.toLowerCase() === params.topicName.trim().toLowerCase())
+        )
+    );
+    await AsyncStorage.setItem(
+      SYLLABUS_TOPICS_STORAGE_KEY,
+      JSON.stringify(this.syllabusTopics)
+    ).catch(() => {});
+    await clearAllChapterCaches().catch(() => {});
   }
 
   /**
@@ -2644,6 +2943,7 @@ class BackendService {
     await AsyncStorage.removeItem('bams_deleted_questions_v1').catch(() => {});
     await AsyncStorage.removeItem('bams_cloud_questions_v1').catch(() => {});
     await AsyncStorage.removeItem(QUESTIONS_STORAGE_KEY).catch(() => {});
+    await clearAllChapterCaches().catch(() => {});
     await AsyncStorage.removeItem('bams_bookmarks').catch(() => {});
     await AsyncStorage.removeItem('bams_sets').catch(() => {});
     await AsyncStorage.removeItem('bams_draft').catch(() => {});

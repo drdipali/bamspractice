@@ -392,13 +392,33 @@ export function isClassicalSamhitaSubject(subjectName?: string | null): boolean 
   return subj ? subj.isClassicalSamhita : false;
 }
 
+/**
+ * Major Brihattrayi + Sangraha Samhitas use the 3-level structure: Samhita > Sthana > Chapter.
+ * Minor Samhitas and BAMS Subjects use the 2-level structure: Subject / Minor Samhita > Topic.
+ */
+export const MAJOR_SAMHITA_NAMES: string[] = [
+  'Charaka Samhita',
+  'Sushruta Samhita',
+  'Ashtanga Hridaya',
+  'Ashtanga Sangraha',
+];
+
+export function isMajorSamhitaSubject(subjectName?: string | null): boolean {
+  const subj = findTaxonomySubject(subjectName);
+  return subj ? subj.groupIndex === 0 : false;
+}
+
 export function getSthanasForSubject(subjectName?: string | null): TaxonomySthana[] {
   const subj = findTaxonomySubject(subjectName);
   if (subj && subj.sthanas.length > 0) return subj.sthanas;
   return cloneNonSamhitaSections();
 }
 
-export function getChapterDropdownOptions(subjectName: string, sthanaName: string): string[] {
+export function getChapterDropdownOptions(
+  subjectName: string,
+  sthanaName: string,
+  customTopicNames: string[] = []
+): string[] {
   const subj = findTaxonomySubject(subjectName);
   const sthanas = getSthanasForSubject(subjectName);
   const sth =
@@ -408,11 +428,24 @@ export function getChapterDropdownOptions(subjectName: string, sthanaName: strin
   const maxCh = isNonSamhita ? Math.max(sth?.maxChapters || 30, 30) : sth?.maxChapters || 30;
 
   const options: string[] = [];
+  const seen = new Set<string>();
+  const addUnique = (opt: string) => {
+    const clean = (opt || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      options.push(clean);
+    }
+  };
+
+  customTopicNames.forEach(addUnique);
+
   if (isNonSamhita) {
-    options.push('General / All');
+    addUnique('General / All');
   }
   for (let i = 1; i <= maxCh; i++) {
-    options.push(`Chapter ${i}`);
+    addUnique(`Chapter ${i}`);
   }
   return options;
 }
@@ -420,10 +453,11 @@ export function getChapterDropdownOptions(subjectName: string, sthanaName: strin
 export function isCustomTopicChapterValue(
   subjectName: string,
   sthanaName: string,
-  chapterValue?: string | null
+  chapterValue?: string | null,
+  customTopicNames: string[] = []
 ): boolean {
   const val = String(chapterValue || '').trim();
   if (!val) return false;
-  const options = getChapterDropdownOptions(subjectName, sthanaName);
+  const options = getChapterDropdownOptions(subjectName, sthanaName, customTopicNames);
   return !options.includes(val);
 }

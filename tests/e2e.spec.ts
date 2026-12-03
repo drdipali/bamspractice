@@ -319,8 +319,52 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await expect(confirmBtn).toBeEnabled();
     await page.getByLabel('Close Approval Modal').click();
 
-    // Part C: Locked Student Request Access + FormSubmit Email Alert verification
+    // Part B2: Syllabus Folders Tab -> Create Custom Topic -> Upload CSV -> Instant Live Student Sync
+    await page.getByText(/Syllabus Folders/i).first().click();
+    await expect(page.getByText('Rachana Sharir (Anatomy)')).toBeVisible({ timeout: 10_000 });
+    await page.getByText('Rachana Sharir (Anatomy)').first().click();
+
+    await page.getByText('+ Add New Topic', { exact: true }).click();
+    await page.getByPlaceholder(/Osteology \/ Asthi Sharir/i).fill('Osteology / Asthi Sharir');
+    await page.getByText('Create Folder', { exact: true }).click();
+    await expect(page.getByText('Osteology / Asthi Sharir', { exact: true }).first()).toBeVisible({ timeout: 10_000 });
+    await page.getByText('Osteology / Asthi Sharir', { exact: true }).first().click();
+
+    await expect(page.getByText(/Mapping:/i)).toBeVisible();
+    await page.getByText('📤 Upload Excel / CSV Here', { exact: true }).click();
+    await expect(
+      page.getByText('Rachana Sharir (Anatomy) > Osteology / Asthi Sharir').last()
+    ).toBeVisible();
+
+    const csvPayload = [
+      'Question Text,Option A,Option B,Option C,Option D,Correct Answer',
+      'According to Acharya Sushruta what is the total number of Asthi?,300,360,206,108,A',
+    ].join('\n');
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'osteology.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from(csvPayload, 'utf-8'),
+    });
+    await expect(page.getByText(/Confirm & Upload \(1\)/i)).toBeEnabled({ timeout: 10_000 });
+    await page.getByText(/Confirm & Upload \(1\)/i).click();
+
+    await expect(
+      page.getByText(/According to Acharya Sushruta what is the total number of Asthi/i)
+    ).toBeVisible({ timeout: 10_000 });
+
+    const folderOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(folderOverflow).toBe(false);
+
+    // Return to Student Portal and confirm newly uploaded topic is immediately live with verified count
     await page.getByText('Back to App').click();
+    await page.getByPlaceholder('Search, e.g. charaka sutra 1').fill('Osteology');
+    await expect(page.getByText('Osteology / Asthi Sharir').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('1 Verified').first()).toBeVisible();
+    await page.getByPlaceholder('Search, e.g. charaka sutra 1').fill('');
+
+    // Part C: Locked Student Request Access + FormSubmit Email Alert verification
     await page.getByLabel('Log Out').click();
 
     let emailPayload: any = null;

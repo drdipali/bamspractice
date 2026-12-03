@@ -76,6 +76,7 @@ import {
   isValidClassicalTag,
   isQuestionChapterVerified,
   isQuestionManuallyVerified,
+  isUncategorizedQuestion,
   isValidQuestion,
 } from '../../utils/chapterMapper';
 import { useApp } from '../../context/AppContext';
@@ -150,15 +151,6 @@ export const isBrokenShiftedQuestion = (q: Question): boolean => {
   const stem = String(q.stem || '').trim();
   const optA = String((q.o && q.o[0]) || (q as any).options?.[0] || '').trim();
   return (/^\d+\.?$/.test(stem) || stem.length < 10) && optA.length > 20;
-};
-
-/**
- * Checks if a question is mapped to an Uncategorized / Needs Review tag.
- */
-export const isUncategorizedQuestion = (q: Question | any): boolean => {
-  if (!q) return false;
-  const tag = String(q.chapter_mapping || q.chapterName || q.ch || '').toLowerCase();
-  return tag.includes('uncategorized') || tag.includes('needs review');
 };
 
 interface QuestionManagementProps {

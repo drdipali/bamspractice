@@ -72,12 +72,20 @@ export interface Chapter {
   name: string;
   sam: string;        // Samhita or Subject name
   sth: string;        // Sthana or Section name
-  n: number | string; // Chapter number
+  n: number | string; // Chapter number or topic name
   si?: number;        // Samhita index
   key: string;        // Unique section key e.g. "0-0"
+  exactMapping?: string; // Exact Cloud DB chapter_mapping string (e.g. "Rachana Sharir (Anatomy) > Osteology")
   qs: Question[];     // Questions for this chapter (loaded on demand)
   verifiedCount?: number; // Lightweight verified question count
   totalCount?: number;    // Lightweight total question count
+}
+
+export interface SyllabusTopic {
+  id: string;
+  parent_subject: string;
+  topic_name: string;
+  created_at?: string;
 }
 
 export interface SthanaDef {

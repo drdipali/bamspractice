@@ -33,12 +33,14 @@ import {
   Check,
   UserCheck,
   UserPlus,
+  Folder,
 } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { UserRecord } from '../../types/auth';
 import { backend, isQuestionEditor, isSuperAdmin, isUserAdmin } from '../../services/backend';
 import { useApp } from '../../context/AppContext';
 import { QuestionManagement } from './QuestionManagement';
+import { SyllabusFoldersTab } from './SyllabusFoldersTab';
 import { AdminMockBlueprint } from './AdminMockBlueprint';
 import { AISettingsModal } from './AISettingsModal';
 import { ManageEditorsModal } from './ManageEditorsModal';
@@ -48,7 +50,7 @@ export const AdminDashboard: React.FC = () => {
   const { setView, currentUser, refreshQuestions } = useApp();
   const { width } = useWindowDimensions();
   const isMobile = width < 640;
-  const [activeTab, setActiveTab] = useState<'users' | 'cms' | 'blueprint'>('cms');
+  const [activeTab, setActiveTab] = useState<'users' | 'cms' | 'folders' | 'blueprint'>('cms');
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -354,6 +356,23 @@ export const AdminDashboard: React.FC = () => {
         </TouchableOpacity>
 
         <TouchableOpacity
+          style={[styles.navTab, activeTab === 'folders' && styles.navTabActive]}
+          onPress={() => setActiveTab('folders')}
+          activeOpacity={0.7}
+        >
+          <Folder size={15} color={activeTab === 'folders' ? THEME.colors.brand : THEME.colors.muted} />
+          <Text
+            style={[styles.navTabText, activeTab === 'folders' && styles.navTabTextActive]}
+            numberOfLines={1}
+          >
+            📁 Syllabus Folders
+          </Text>
+          <View style={[styles.tabBadge, { backgroundColor: '#DCFCE7' }]}>
+            <Text style={[styles.tabBadgeText, { color: '#166534' }]} numberOfLines={1}>Drive View</Text>
+          </View>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={[styles.navTab, activeTab === 'blueprint' && styles.navTabActive]}
           onPress={() => setActiveTab('blueprint')}
           activeOpacity={0.7}
@@ -462,6 +481,8 @@ export const AdminDashboard: React.FC = () => {
       <ScrollView style={styles.mainScroll} contentContainerStyle={styles.scrollContent}>
         {activeTab === 'cms' ? (
           <QuestionManagement onOpenAISettings={() => setIsAISettingsOpen(true)} />
+        ) : activeTab === 'folders' ? (
+          <SyllabusFoldersTab />
         ) : activeTab === 'blueprint' ? (
           <AdminMockBlueprint />
         ) : (

@@ -10,6 +10,8 @@ import {
   isCustomTopicChapterValue,
 } from '../../data/syllabusTaxonomy';
 import { THEME } from '../../constants/theme';
+import { backend } from '../../services/backend';
+import { SyllabusTopic } from '../../types';
 
 interface TaxonomyTargetSelectorProps {
   samhita: string;
@@ -22,6 +24,7 @@ interface TaxonomyTargetSelectorProps {
   samhitaLabel?: string;
   sthanaLabel?: string;
   chapterLabel?: string;
+  customTopics?: SyllabusTopic[];
 }
 
 export const TaxonomyTargetSelector: React.FC<TaxonomyTargetSelectorProps> = ({
@@ -35,7 +38,25 @@ export const TaxonomyTargetSelector: React.FC<TaxonomyTargetSelectorProps> = ({
   samhitaLabel = 'Samhita / Subject',
   sthanaLabel = 'Sthana / Section',
   chapterLabel = 'Chapter / Topic',
+  customTopics,
 }) => {
+  const [loadedTopics, setLoadedTopics] = useState<SyllabusTopic[]>([]);
+
+  useEffect(() => {
+    if (customTopics) return;
+    let mounted = true;
+    backend
+      .getSyllabusTopics()
+      .then((topics) => {
+        if (mounted) setLoadedTopics(topics);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [customTopics]);
+
+  const effectiveTopicsList = customTopics || loadedTopics;
   const resolvedSubject = findTaxonomySubject(samhita);
   const effectiveSamhita = resolvedSubject?.name || samhita;
   const isNonSamhita = resolvedSubject ? !resolvedSubject.isClassicalSamhita : true;
@@ -45,8 +66,25 @@ export const TaxonomyTargetSelector: React.FC<TaxonomyTargetSelectorProps> = ({
     sthanas[0]?.name ||
     'General / Full Subject';
 
-  const chapterOptions = getChapterDropdownOptions(effectiveSamhita, effectiveSthana);
-  const isCustomVal = isCustomTopicChapterValue(effectiveSamhita, effectiveSthana, chapter);
+  const subjectTopicNames = effectiveTopicsList
+    .filter(
+      (t) =>
+        t.parent_subject.toLowerCase() === effectiveSamhita.toLowerCase() ||
+        findTaxonomySubject(t.parent_subject)?.name === effectiveSamhita
+    )
+    .map((t) => t.topic_name);
+
+  const chapterOptions = getChapterDropdownOptions(
+    effectiveSamhita,
+    effectiveSthana,
+    subjectTopicNames
+  );
+  const isCustomVal = isCustomTopicChapterValue(
+    effectiveSamhita,
+    effectiveSthana,
+    chapter,
+    subjectTopicNames
+  );
   const [customMode, setCustomMode] = useState<boolean>(
     chapter === CUSTOM_TOPIC_VALUE || isCustomVal
   );
@@ -93,7 +131,10 @@ export const TaxonomyTargetSelector: React.FC<TaxonomyTargetSelectorProps> = ({
             const nextSamhita = e.target.value;
             const nextSthanas = getSthanasForSubject(nextSamhita);
             const firstSthana = nextSthanas[0]?.name || 'General / Full Subject';
-            const nextChapters = getChapterDropdownOptions(nextSamhita, firstSthana);
+            const nextCustomNames = effectiveTopicsList
+              .filter((t) => t.parent_subject.toLowerCase() === nextSamhita.toLowerCase() || findTaxonomySubject(t.parent_subject)?.name === nextSamhita)
+              .map((t) => t.topic_name);
+            const nextChapters = getChapterDropdownOptions(nextSamhita, firstSthana, nextCustomNames);
             const defaultCh = nextChapters.includes('Chapter 1') ? 'Chapter 1' : nextChapters[0] || 'Chapter 1';
             onChangeSamhita(nextSamhita, firstSthana, defaultCh);
           }}
@@ -124,7 +165,7 @@ export const TaxonomyTargetSelector: React.FC<TaxonomyTargetSelectorProps> = ({
           value={effectiveSthana}
           onChange={(e: any) => {
             const nextSthana = e.target.value;
-            const nextChapters = getChapterDropdownOptions(effectiveSamhita, nextSthana);
+            const nextChapters = getChapterDropdownOptions(effectiveSamhita, nextSthana, subjectTopicNames);
             const defaultCh = nextChapters.includes('Chapter 1') ? 'Chapter 1' : nextChapters[0] || 'Chapter 1';
             onChangeSthana(nextSthana, defaultCh);
           }}
