@@ -333,6 +333,7 @@ function normalizeSubjectAlias(s: string): string {
   if (clean.includes('prasuti') || clean.includes('stri')) return 'prasuti tantra & stri roga';
   if (clean.includes('kaumar') || clean.includes('bala')) return 'kaumarbhritya';
   if (clean.includes('research') || clean.includes('stat')) return 'research methodology & medical statistics';
+  if (clean.includes('general knowledge') || /(^|[^a-z])gk([^a-z]|$)/.test(clean)) return 'gk (general knowledge)';
   if (clean.includes('modern') || clean.includes('other')) return 'modern medicine / other';
   return s.toLowerCase().trim();
 }
@@ -393,6 +394,10 @@ export function buildChaptersFromSummary(
     if (clean.includes('kriya sharir (physiology)')) {
       chapterMap[clean.replace('kriya sharir (physiology)', 'kriya sharir')] = ch;
       chapterMap[withoutPrefix.replace('kriya sharir (physiology)', 'kriya sharir')] = ch;
+    }
+    if (clean.includes('gk (general knowledge)')) {
+      chapterMap[clean.replace('gk (general knowledge)', 'gk')] = ch;
+      chapterMap[withoutPrefix.replace('gk (general knowledge)', 'gk')] = ch;
     }
     if (clean.includes('modern medicine / other')) {
       chapterMap[clean.replace('modern medicine / other', 'modern / other')] = ch;

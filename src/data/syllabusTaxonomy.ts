@@ -311,6 +311,13 @@ export const SYLLABUS_TAXONOMY: TaxonomySubject[] = [
     sthanas: cloneNonSamhitaSections(),
   },
   {
+    name: 'GK (General Knowledge)',
+    groupIndex: 2,
+    isClassicalSamhita: false,
+    aliases: ['gk', 'g.k.', 'general knowledge', 'current affairs', 'सामान्य ज्ञान'],
+    sthanas: cloneNonSamhitaSections(),
+  },
+  {
     name: 'Modern Medicine / Other',
     groupIndex: 2,
     isClassicalSamhita: false,
@@ -377,7 +384,16 @@ export function findTaxonomySubject(nameOrAlias?: string | null): TaxonomySubjec
 
   // 2. Canonical partial or alias match
   for (const subj of SYLLABUS_TAXONOMY) {
-    if (subj.aliases?.some((a) => clean === a.toLowerCase() || clean.includes(a.toLowerCase()))) {
+    if (
+      subj.aliases?.some((a) => {
+        const lowerA = a.toLowerCase();
+        if (lowerA.length <= 3) {
+          const escaped = lowerA.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+          return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(clean);
+        }
+        return clean === lowerA || clean.includes(lowerA);
+      })
+    ) {
       return subj;
     }
     if (clean.includes(subj.name.toLowerCase()) || subj.name.toLowerCase().includes(clean)) {

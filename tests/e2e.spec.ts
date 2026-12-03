@@ -336,6 +336,7 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
 
     // Part B2: Syllabus Folders Tab -> Create Custom Topic -> Upload CSV -> Instant Live Student Sync
     await page.getByText(/Syllabus Folders/i).first().click();
+    await expect(page.getByText('GK (General Knowledge)')).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Rachana Sharir (Anatomy)')).toBeVisible({ timeout: 10_000 });
     await page.getByText('Rachana Sharir (Anatomy)').first().click();
 
