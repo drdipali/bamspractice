@@ -50,7 +50,7 @@ export const BuilderScreen: React.FC = () => {
   const isMobile = width < 640;
 
   useEffect(() => {
-    if (refreshQuestions) refreshQuestions();
+    if (refreshQuestions) refreshQuestions(false, false);
   }, []);
 
   const [activeTab, setActiveTab] = useState<'tree' | 'basket'>('tree');

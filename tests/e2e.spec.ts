@@ -437,12 +437,40 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     );
     expect(folderOverflow).toBe(false);
 
-    // Return to Student Portal and confirm newly uploaded topic is immediately live with verified count
+    // Seed fake stale localStorage cache keys to confirm Back to App / Refresh Data invalidates them
+    await page.evaluate(() => {
+      window.localStorage.setItem('verified_counts', '{"stale":true}');
+      window.localStorage.setItem('available_syllabus_data', '{"stale":true}');
+    });
+
+    // Return to Student Portal and confirm live sync notice + dynamic parent/child verified counts
     await page.getByText('Back to App').click();
+    await expect(
+      page.getByText('✓ Live Sync Complete: Successfully updated and verified latest questions!')
+    ).toBeVisible({ timeout: 10_000 });
+    const staleKeysRemaining = await page.evaluate(() => ({
+      verified: window.localStorage.getItem('verified_counts'),
+      syllabus: window.localStorage.getItem('available_syllabus_data'),
+    }));
+    expect(staleKeysRemaining.verified).toBeNull();
+    expect(staleKeysRemaining.syllabus).toBeNull();
+
     await page.getByPlaceholder('Search, e.g. charaka sutra 1').fill('Osteology');
-    await expect(page.getByText('Osteology / Asthi Sharir').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('1 Verified').first()).toBeVisible();
+    await expect(page.getByText('Rachana Sharir (Anatomy)').first()).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText('1 Verified Qs').first()).toBeVisible();
+    await expect(page.getByText('Osteology / Asthi Sharir').first()).toBeVisible();
+    await expect(page.getByText('1 Verified', { exact: true }).first()).toBeVisible();
     await page.getByPlaceholder('Search, e.g. charaka sutra 1').fill('');
+
+    // Verify Refresh Data button triggers live sync cleanly with zero overflow
+    await page.getByLabel('Refresh Data').click();
+    await expect(
+      page.getByText('✓ Live Sync Complete: Successfully updated and verified latest questions!')
+    ).toBeVisible({ timeout: 10_000 });
+    const chapterOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(chapterOverflow).toBe(false);
 
     // Part C: Locked Student Request Access + FormSubmit Email Alert verification
     await page.getByLabel('Log Out').click();

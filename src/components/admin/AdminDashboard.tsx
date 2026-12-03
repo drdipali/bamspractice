@@ -312,7 +312,7 @@ export const AdminDashboard: React.FC = () => {
             style={styles.backBtn}
             onPress={async () => {
               if (refreshQuestions) {
-                await refreshQuestions();
+                await refreshQuestions(false, true);
               }
               setView('build');
             }}

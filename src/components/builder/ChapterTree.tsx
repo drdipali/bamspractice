@@ -7,7 +7,16 @@ import {
   View,
   ActivityIndicator,
 } from 'react-native';
-import { ChevronDown, ChevronRight, Search, X, Bookmark, Check, RefreshCw } from 'lucide-react-native';
+import {
+  ChevronDown,
+  ChevronRight,
+  Search,
+  X,
+  Bookmark,
+  Check,
+  CheckCircle2,
+  RefreshCw,
+} from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { Chapter } from '../../types';
 import { GROUPS, RAW_TREE } from '../../constants/syllabusData';
@@ -24,6 +33,8 @@ export const ChapterTree: React.FC = () => {
     bookmarkedIds,
     practiceMode,
     refreshQuestions,
+    lastSyncNotice,
+    dismissSyncNotice,
     isSyncing,
     cloudSyncError,
   } = useApp();
@@ -40,7 +51,7 @@ export const ChapterTree: React.FC = () => {
     setIsRefreshing(true);
     try {
       if (refreshQuestions) {
-        await refreshQuestions(true);
+        await refreshQuestions(true, true);
       }
     } catch (e) {
       console.warn('Manual refresh failed:', e);
@@ -109,6 +120,7 @@ export const ChapterTree: React.FC = () => {
           onPress={handleManualRefresh}
           disabled={isRefreshing || isSyncing}
           activeOpacity={0.7}
+          accessibilityLabel="Refresh Data"
         >
           {isRefreshing || isSyncing ? (
             <ActivityIndicator size="small" color={THEME.colors.brand} />
@@ -116,10 +128,20 @@ export const ChapterTree: React.FC = () => {
             <RefreshCw size={13} color={THEME.colors.brand} />
           )}
           <Text style={styles.refreshBtnText}>
-            {isRefreshing || isSyncing ? 'Syncing...' : 'Sync Questions'}
+            {isRefreshing || isSyncing ? 'Syncing...' : 'Refresh Data'}
           </Text>
         </TouchableOpacity>
       </View>
+
+      {lastSyncNotice ? (
+        <View style={styles.liveSyncBanner}>
+          <CheckCircle2 size={14} color="#047857" />
+          <Text style={styles.liveSyncBannerText}>{lastSyncNotice}</Text>
+          <TouchableOpacity onPress={dismissSyncNotice} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
+            <X size={13} color="#065F46" />
+          </TouchableOpacity>
+        </View>
+      ) : null}
 
       {/* Search Bar */}
       <View style={styles.searchRow}>
@@ -607,6 +629,13 @@ export const ChapterTree: React.FC = () => {
                 <Text style={styles.groupHeader}>CUSTOM CHAPTERS & CMS</Text>
                 {customChapters.map((c) => {
                   const isChSelected = selectedChapters.includes(c.id);
+                  const isVerOnly = practiceMode === 'chapter_verified';
+                  const vCount =
+                    c.verifiedCount !== undefined
+                      ? c.verifiedCount
+                      : c.qs.filter((q) => isQuestionChapterVerified(q) && isValidQuestion(q)).length;
+                  const tCount = c.totalCount !== undefined ? c.totalCount : c.qs.length;
+                  if (isVerOnly && vCount === 0) return null;
                   return (
                     <TouchableOpacity
                       key={c.id}
@@ -622,9 +651,16 @@ export const ChapterTree: React.FC = () => {
                       <Text style={[styles.chapterLabel, isChSelected && styles.chapterLabelSelected]}>
                         {c.sam} › {c.sth} › {c.name}
                       </Text>
-                      <View style={styles.mcqPill}>
-                        <Text style={styles.mcqPillText}>{c.totalCount ?? c.qs.length} MCQs</Text>
-                      </View>
+                      {isVerOnly ? (
+                        <View style={styles.mcqPillVerified}>
+                          <Check size={10} color="#15803D" strokeWidth={3} />
+                          <Text style={styles.mcqPillVerifiedText}>{vCount} Verified</Text>
+                        </View>
+                      ) : (
+                        <View style={styles.mcqPill}>
+                          <Text style={styles.mcqPillText}>{tCount} MCQs</Text>
+                        </View>
+                      )}
                     </TouchableOpacity>
                   );
                 })}
@@ -647,9 +683,29 @@ const styles = StyleSheet.create({
   },
   cardHeaderRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
     alignItems: 'center',
+    gap: 8,
     marginBottom: 12,
+  },
+  liveSyncBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#6EE7B7',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    marginBottom: 12,
+  },
+  liveSyncBannerText: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#065F46',
   },
   cardTitle: {
     fontFamily: THEME.fonts.serif,

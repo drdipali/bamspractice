@@ -1068,6 +1068,16 @@ export function isValidQuestion(q: Question | any): boolean {
  */
 export function isQuestionChapterVerified(q: Question | any): boolean {
   if (!q) return false;
+  if (
+    q.is_chapter_verified === false ||
+    q.isChapterVerified === false ||
+    String(q.is_chapter_verified) === 'false' ||
+    String(q.isChapterVerified) === 'false' ||
+    q.is_chapter_verified === 0 ||
+    q.isChapterVerified === 0
+  ) {
+    return false;
+  }
   return (
     isQuestionManuallyVerified(q) ||
     q.is_chapter_verified === true ||

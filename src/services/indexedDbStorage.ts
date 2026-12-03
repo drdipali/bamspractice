@@ -372,6 +372,10 @@ export async function clearAllChapterCaches(): Promise<void> {
   Object.keys(_inMemoryChapterCache).forEach((k) => delete _inMemoryChapterCache[k]);
   _inMemorySummary = null;
   safeLocalStorageRemove(CHAPTER_SUMMARY_KEY);
+  safeLocalStorageRemove('verified_counts');
+  safeLocalStorageRemove('available_syllabus_data');
+  safeLocalStorageRemove('bams_cache_v3');
+  safeLocalStorageRemove('bams_cache_timestamp');
 
   if (!isIndexedDBAvailable()) return;
 

@@ -54,7 +54,9 @@ export interface AppContextType {
   // Dynamic chapters & questions from cloud database
   chapters: Chapter[];
   allQuestions: Record<string | number, Question>;
-  refreshQuestions: (forceCloudSync?: boolean) => Promise<void>;
+  refreshQuestions: (forceCloudSync?: boolean, showLiveBanner?: boolean) => Promise<void>;
+  lastSyncNotice: string | null;
+  dismissSyncNotice: () => void;
   cloudSyncError: string | null;
   isSyncing: boolean;
   selectedChapters: (string | number)[];
@@ -122,11 +124,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [mockBlueprint, setMockBlueprint] = useState<MockBlueprintItem[]>(DEFAULT_MOCK_BLUEPRINT);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [lastSyncNotice, setLastSyncNotice] = useState<string | null>(null);
 
-  // Function to refresh questions and dynamic chapter syllabus from backend
-  const refreshQuestions = async (forceCloudSync = false) => {
+  const dismissSyncNotice = () => setLastSyncNotice(null);
+
+  // Function to refresh questions and dynamic chapter syllabus from backend with zero-cache bypass
+  const refreshQuestions = async (forceCloudSync = false, showLiveBanner = false) => {
     setIsSyncing(true);
     try {
+      await backend.clearChapterCaches();
       if (forceCloudSync) {
         const syncRes = await backend.syncFromCloud(true);
         if (syncRes.error) {
@@ -139,8 +145,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCloudSyncError(err);
       }
 
-      // Always fetch fresh lightweight chapter counts & custom topics (never serve stale summary after Admin edits)
-      await backend.clearChapterCaches();
+      // Always fetch fresh lightweight chapter counts & custom topics (never serve stale summary)
       await backend.getSyllabusTopics(true).catch(() => []);
       const chList = await backend.getChapters(true);
       setChapters(chList);
@@ -152,6 +157,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         qMap[q.id] = q;
       });
       setAllQuestions(qMap);
+
+      const postErr = backend.getLastCloudSyncError();
+      if (postErr) {
+        setCloudSyncError(postErr);
+      } else if (showLiveBanner) {
+        const msg = '✓ Live Sync Complete: Successfully updated and verified latest questions!';
+        setLastSyncNotice(msg);
+        setTimeout(() => {
+          setLastSyncNotice((prev) => (prev === msg ? null : prev));
+        }, 4500);
+      }
     } catch (e: any) {
       console.warn('Error refreshing cloud questions:', e);
       setCloudSyncError(e?.message || 'Failed to sync cloud questions.');
@@ -820,6 +836,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         chapters,
         allQuestions,
         refreshQuestions,
+        lastSyncNotice,
+        dismissSyncNotice,
         cloudSyncError,
         isSyncing,
         selectedChapters,
