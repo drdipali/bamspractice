@@ -287,7 +287,12 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await page.getByText('Chapter 1', { exact: true }).first().click();
     await expect(page.getByLabel('Edit Folder Question #1', { exact: true })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByLabel(/Delete Folder Question/i)).toHaveCount(0);
-    await expect(page.getByText(/^🗑️\s*Delete$/)).toHaveCount(0);
+    await expect(page.getByText(/^Delete$/)).toHaveCount(0);
+
+    // Selecting a question as Question Editor must still never show Bulk Delete
+    await page.getByText(/☐ Select All/i).click();
+    await expect(page.getByLabel('Delete Selected Folder Questions')).toHaveCount(0);
+    await page.getByText(/☑ Deselect All/i).click();
 
     // Return to Builder and Log Out
     await page.getByText('Back to App').click();
@@ -341,7 +346,7 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await page.getByText('Osteology / Asthi Sharir', { exact: true }).first().click();
 
     await expect(page.getByText(/Mapping:/i)).toBeVisible();
-    await page.getByText('📤 Upload Excel / CSV Here', { exact: true }).click();
+    await page.getByText('Upload Excel / CSV Here', { exact: true }).click();
     await expect(
       page.getByText('Rachana Sharir (Anatomy) > Osteology / Asthi Sharir').last()
     ).toBeVisible();
@@ -362,8 +367,8 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
       page.getByText(/According to Acharya Sushruta what is the total number of Asthi/i)
     ).toBeVisible({ timeout: 10_000 });
 
-    // Add a second question directly via "+ Add Question" button inside folder
-    await page.getByText('+ Add Question', { exact: true }).click();
+    // Add a second question directly via "Add Question" button inside folder
+    await page.getByLabel('Add Question to Current Folder').click();
     await expect(page.getByText('Add New Question to Cloud DB')).toBeVisible();
     await expect(
       page.getByText('Rachana Sharir (Anatomy) > Osteology / Asthi Sharir').last()
@@ -403,6 +408,28 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
       timeout: 10_000,
     });
     await expect(page.getByText(/\[Edited In Folder\]/)).toHaveCount(0);
+
+    // Add a temporary question to test Bulk Select + Delete Selected (N)
+    await page.getByLabel('Add Question to Current Folder').click();
+    await page
+      .getByPlaceholder('Enter question text in English and Hindi/Sanskrit...')
+      .fill('Temporary Bulk Delete Probe Question');
+    await page.getByPlaceholder('Option A text...').fill('Alpha');
+    await page.getByPlaceholder('Option B text...').fill('Beta');
+    await page.getByText('Save & Publish to Cloud DB', { exact: true }).click();
+    await expect(page.getByText(/Osteology \/ Asthi Sharir \(2 Qs\)/i)).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Click card #1 (Temporary question) to select just 1 item -> Delete Selected (1)
+    await page.getByText('Temporary Bulk Delete Probe Question').click();
+    await expect(page.getByText('Delete Selected (1)', { exact: true })).toBeVisible();
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByLabel('Delete Selected Folder Questions').click();
+    await expect(page.getByText(/Osteology \/ Asthi Sharir \(1 Qs\)/i)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText('Temporary Bulk Delete Probe Question')).toHaveCount(0);
 
     const folderOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth

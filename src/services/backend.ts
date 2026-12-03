@@ -2890,16 +2890,15 @@ class BackendService {
     const total = ids.length;
     const CHUNK_SIZE = 100;
 
-    // Optional Remote Supabase chunked delete if configured
+    // Remote Supabase chunked delete if configured (never swallow errors silently)
     if (isRemoteSupabaseConfigured()) {
-      try {
-        const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
-          const chunk = ids.slice(i, i + CHUNK_SIZE);
-          await supabase.from('questions').delete().in('id', chunk);
+      const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + CHUNK_SIZE);
+        const { error } = await supabase.from('questions').delete().in('id', chunk);
+        if (error) {
+          throw new Error(`Failed to delete selected questions from Supabase: ${error.message}`);
         }
-      } catch (supaErr) {
-        console.warn('[Backend] Remote Supabase chunk delete error:', supaErr);
       }
     }
 

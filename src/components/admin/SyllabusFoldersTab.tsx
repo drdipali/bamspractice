@@ -114,11 +114,12 @@ export const SyllabusFoldersTab: React.FC = () => {
   const [moveChapter, setMoveChapter] = useState<string>('Chapter 1');
   const [isMovingQuestions, setIsMovingQuestions] = useState<boolean>(false);
 
-  // Add / Edit / Delete individual question inside Folder view
+  // Add / Edit / Delete individual or bulk questions inside Folder view
   const [isEditorModalOpen, setIsEditorModalOpen] = useState<boolean>(false);
   const [editorModalQuestion, setEditorModalQuestion] = useState<Question | null>(null);
   const [editorQuestionNumber, setEditorQuestionNumber] = useState<number | undefined>(undefined);
   const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(null);
+  const [isBulkDeletingFolder, setIsBulkDeletingFolder] = useState<boolean>(false);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -702,6 +703,35 @@ export const SyllabusFoldersTab: React.FC = () => {
     }
   };
 
+  const handleBulkDeleteSelectedFolderQuestions = async () => {
+    if (isEditor || selectedQIds.size === 0) return;
+
+    const targetIds = Array.from(selectedQIds);
+    const folderTitle = selectedFolder?.label || 'this folder';
+    const confirmed =
+      Platform.OS === 'web'
+        ? window.confirm(
+            `Are you sure you want to permanently delete ${targetIds.length} selected question(s) from "${folderTitle}" in Cloud DB?\n\nThis action cannot be undone.`
+          )
+        : true;
+    if (!confirmed) return;
+
+    setIsBulkDeletingFolder(true);
+    setErrorBanner(null);
+    try {
+      const deletedCount = await backend.deleteQuestions(targetIds);
+      const idSet = new Set(targetIds);
+      setQuestions((prev) => prev.filter((item) => !idSet.has(String(item.id))));
+      setSelectedQIds(new Set());
+      if (refreshQuestions) await refreshQuestions();
+      showToast(`Deleted ${deletedCount} selected question(s) from Cloud DB.`);
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Failed to bulk delete selected questions.');
+    } finally {
+      setIsBulkDeletingFolder(false);
+    }
+  };
+
   const getCardFlexStyle = () => {
     if (gridColumns === 3) {
       return { flexBasis: '31.5%' as any, maxWidth: '33%' as any, minWidth: 230 };
@@ -840,7 +870,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                     activeOpacity={0.8}
                   >
                     <Upload size={15} color="#FFFFFF" />
-                    <Text style={styles.btnUploadHereText}>📤 Upload Excel / CSV Here</Text>
+                    <Text style={styles.btnUploadHereText}>Upload Excel / CSV Here</Text>
                   </TouchableOpacity>
 
                   <TouchableOpacity
@@ -850,7 +880,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                     accessibilityLabel="Add Question to Current Folder"
                   >
                     <Plus size={15} color="#065F46" />
-                    <Text style={styles.btnAddQuestionHereText}>+ Add Question</Text>
+                    <Text style={styles.btnAddQuestionHereText}>Add Question</Text>
                   </TouchableOpacity>
                 </>
               )}
@@ -868,7 +898,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                     <>
                       <Check size={15} color="#FFFFFF" strokeWidth={3} />
                       <Text style={styles.btnVerifyFolderText}>
-                        ✓ Verify All in Folder ({folderUnverifiedQuestions.length})
+                        Verify All in Folder ({folderUnverifiedQuestions.length})
                       </Text>
                     </>
                   )}
@@ -887,6 +917,27 @@ export const SyllabusFoldersTab: React.FC = () => {
                   </Text>
                 </TouchableOpacity>
               )}
+
+              {!isEditor && selectedQIds.size > 0 && (
+                <TouchableOpacity
+                  style={[styles.btnBulkDeleteFolder, isBulkDeletingFolder && { opacity: 0.65 }]}
+                  onPress={handleBulkDeleteSelectedFolderQuestions}
+                  disabled={isBulkDeletingFolder}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Delete Selected Folder Questions"
+                >
+                  {isBulkDeletingFolder ? (
+                    <ActivityIndicator size="small" color="#FFFFFF" />
+                  ) : (
+                    <>
+                      <Trash2 size={15} color="#FFFFFF" />
+                      <Text style={styles.btnBulkDeleteFolderText}>
+                        Delete Selected ({selectedQIds.size})
+                      </Text>
+                    </>
+                  )}
+                </TouchableOpacity>
+              )}
             </View>
           </View>
 
@@ -895,7 +946,7 @@ export const SyllabusFoldersTab: React.FC = () => {
               <FolderOpen size={36} color={THEME.colors.muted} />
               <Text style={styles.emptyFolderTitle}>This folder is empty yet</Text>
               <Text style={styles.emptyFolderSub}>
-                Click &quot;+ Add Question&quot; or &quot;📤 Upload Excel / CSV Here&quot; above to add questions directly into{' '}
+                Click &quot;Add Question&quot; or &quot;Upload Excel / CSV Here&quot; above to add questions directly into{' '}
                 {selectedFolder.exactMapping}.
               </Text>
             </View>
@@ -915,7 +966,8 @@ export const SyllabusFoldersTab: React.FC = () => {
                 </TouchableOpacity>
                 {selectedQIds.size > 0 && (
                   <Text style={styles.selectedHintText}>
-                    {selectedQIds.size} selected — click &quot;Move to Another Folder&quot; to bulk reassign
+                    {selectedQIds.size} selected — click &quot;Move to Another Folder&quot;
+                    {!isEditor ? ' or "Delete Selected"' : ''} above
                   </Text>
                 )}
               </View>
@@ -956,7 +1008,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                             accessibilityLabel={`Edit Folder Question #${idx + 1}`}
                           >
                             <Pencil size={12} color="#1E40AF" />
-                            <Text style={styles.btnEditQuestionCardText}>✏️ Edit</Text>
+                            <Text style={styles.btnEditQuestionCardText}>Edit</Text>
                           </TouchableOpacity>
 
                           {!isEditor && (
@@ -975,7 +1027,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                               ) : (
                                 <>
                                   <Trash2 size={12} color="#DC2626" />
-                                  <Text style={styles.btnDeleteQuestionCardText}>🗑️ Delete</Text>
+                                  <Text style={styles.btnDeleteQuestionCardText}>Delete</Text>
                                 </>
                               )}
                             </TouchableOpacity>
@@ -2091,6 +2143,23 @@ const styles = StyleSheet.create({
   },
   btnMoveFolderText: {
     color: '#1D4ED8',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  btnBulkDeleteFolder: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#DC2626',
+    borderWidth: 1,
+    borderColor: '#B91C1C',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    maxWidth: '100%',
+  },
+  btnBulkDeleteFolderText: {
+    color: '#FFFFFF',
     fontSize: 12.5,
     fontWeight: '700',
   },
