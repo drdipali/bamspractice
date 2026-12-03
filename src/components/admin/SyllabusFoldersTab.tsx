@@ -23,6 +23,8 @@ import {
   FolderPlus,
   Home,
   Lock,
+  Pencil,
+  Plus,
   RefreshCw,
   Trash2,
   Upload,
@@ -43,6 +45,7 @@ import { isQuestionChapterVerified, isUncategorizedQuestion } from '../../utils/
 import { parseSpreadsheetBuffer, SpreadsheetParseResult } from '../../utils/spreadsheetHelper';
 import { Portal } from '../common/Portal';
 import { TaxonomyTargetSelector } from './TaxonomyTargetSelector';
+import { QuestionEditorModal } from './QuestionEditorModal';
 
 interface FolderTarget {
   label: string;
@@ -110,6 +113,12 @@ export const SyllabusFoldersTab: React.FC = () => {
   const [moveSthana, setMoveSthana] = useState<string>('Topic-Wise');
   const [moveChapter, setMoveChapter] = useState<string>('Chapter 1');
   const [isMovingQuestions, setIsMovingQuestions] = useState<boolean>(false);
+
+  // Add / Edit / Delete individual question inside Folder view
+  const [isEditorModalOpen, setIsEditorModalOpen] = useState<boolean>(false);
+  const [editorModalQuestion, setEditorModalQuestion] = useState<Question | null>(null);
+  const [editorQuestionNumber, setEditorQuestionNumber] = useState<number | undefined>(undefined);
+  const [deletingQuestionId, setDeletingQuestionId] = useState<string | null>(null);
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -649,6 +658,50 @@ export const SyllabusFoldersTab: React.FC = () => {
     }
   };
 
+  const handleOpenAddQuestionHere = () => {
+    setEditorModalQuestion(null);
+    setEditorQuestionNumber(undefined);
+    setIsEditorModalOpen(true);
+  };
+
+  const handleOpenEditFolderQuestion = (e: any, q: Question, idx1Based: number) => {
+    e?.stopPropagation?.();
+    setEditorModalQuestion(q);
+    setEditorQuestionNumber(idx1Based);
+    setIsEditorModalOpen(true);
+  };
+
+  const handleDeleteFolderQuestion = async (e: any, q: Question) => {
+    e?.stopPropagation?.();
+    if (isEditor) return;
+
+    const confirmed =
+      Platform.OS === 'web'
+        ? window.confirm('Are you sure you want to delete this question from Cloud DB?')
+        : true;
+    if (!confirmed) return;
+
+    const strId = String(q.id);
+    setDeletingQuestionId(strId);
+    setErrorBanner(null);
+    try {
+      await backend.deleteQuestion(q.id);
+      setQuestions((prev) => prev.filter((item) => String(item.id) !== strId));
+      setSelectedQIds((prev) => {
+        if (!prev.has(strId)) return prev;
+        const next = new Set(prev);
+        next.delete(strId);
+        return next;
+      });
+      if (refreshQuestions) await refreshQuestions();
+      showToast('🗑️ Question deleted from Cloud DB.');
+    } catch (err: any) {
+      setErrorBanner(err?.message || 'Failed to delete question from Cloud DB.');
+    } finally {
+      setDeletingQuestionId(null);
+    }
+  };
+
   const getCardFlexStyle = () => {
     if (gridColumns === 3) {
       return { flexBasis: '31.5%' as any, maxWidth: '33%' as any, minWidth: 230 };
@@ -780,14 +833,26 @@ export const SyllabusFoldersTab: React.FC = () => {
 
             <View style={styles.folderActionsRow}>
               {!selectedFolder.isUncategorized && (
-                <TouchableOpacity
-                  style={styles.btnUploadHere}
-                  onPress={handleOpenFolderUpload}
-                  activeOpacity={0.8}
-                >
-                  <Upload size={15} color="#FFFFFF" />
-                  <Text style={styles.btnUploadHereText}>📤 Upload Excel / CSV Here</Text>
-                </TouchableOpacity>
+                <>
+                  <TouchableOpacity
+                    style={styles.btnUploadHere}
+                    onPress={handleOpenFolderUpload}
+                    activeOpacity={0.8}
+                  >
+                    <Upload size={15} color="#FFFFFF" />
+                    <Text style={styles.btnUploadHereText}>📤 Upload Excel / CSV Here</Text>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={styles.btnAddQuestionHere}
+                    onPress={handleOpenAddQuestionHere}
+                    activeOpacity={0.8}
+                    accessibilityLabel="Add Question to Current Folder"
+                  >
+                    <Plus size={15} color="#065F46" />
+                    <Text style={styles.btnAddQuestionHereText}>+ Add Question</Text>
+                  </TouchableOpacity>
+                </>
               )}
 
               {!isEditor && !selectedFolder.isUncategorized && folderUnverifiedQuestions.length > 0 && (
@@ -830,7 +895,7 @@ export const SyllabusFoldersTab: React.FC = () => {
               <FolderOpen size={36} color={THEME.colors.muted} />
               <Text style={styles.emptyFolderTitle}>This folder is empty yet</Text>
               <Text style={styles.emptyFolderSub}>
-                Click &quot;📤 Upload Excel / CSV Here&quot; above to upload questions directly into{' '}
+                Click &quot;+ Add Question&quot; or &quot;📤 Upload Excel / CSV Here&quot; above to add questions directly into{' '}
                 {selectedFolder.exactMapping}.
               </Text>
             </View>
@@ -859,6 +924,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                 {folderQuestions.map((q, idx) => {
                   const isSel = selectedQIds.has(String(q.id));
                   const isVerified = isQuestionChapterVerified(q);
+                  const isDeletingThis = deletingQuestionId === String(q.id);
                   return (
                     <TouchableOpacity
                       key={String(q.id)}
@@ -880,6 +946,40 @@ export const SyllabusFoldersTab: React.FC = () => {
                           <Text style={styles.qMappingTag} numberOfLines={1}>
                             {getQuestionRawMapping(q)}
                           </Text>
+                        </View>
+
+                        <View style={styles.qRowActions}>
+                          <TouchableOpacity
+                            style={styles.btnEditQuestionCard}
+                            onPress={(e) => handleOpenEditFolderQuestion(e, q, idx + 1)}
+                            activeOpacity={0.75}
+                            accessibilityLabel={`Edit Folder Question #${idx + 1}`}
+                          >
+                            <Pencil size={12} color="#1E40AF" />
+                            <Text style={styles.btnEditQuestionCardText}>✏️ Edit</Text>
+                          </TouchableOpacity>
+
+                          {!isEditor && (
+                            <TouchableOpacity
+                              style={[
+                                styles.btnDeleteQuestionCard,
+                                isDeletingThis && { opacity: 0.6 },
+                              ]}
+                              onPress={(e) => handleDeleteFolderQuestion(e, q)}
+                              disabled={isDeletingThis}
+                              activeOpacity={0.75}
+                              accessibilityLabel={`Delete Folder Question #${idx + 1}`}
+                            >
+                              {isDeletingThis ? (
+                                <ActivityIndicator size="small" color="#DC2626" />
+                              ) : (
+                                <>
+                                  <Trash2 size={12} color="#DC2626" />
+                                  <Text style={styles.btnDeleteQuestionCardText}>🗑️ Delete</Text>
+                                </>
+                              )}
+                            </TouchableOpacity>
+                          )}
                         </View>
                       </View>
                       <Text style={styles.qStemText} numberOfLines={3}>
@@ -1463,6 +1563,34 @@ export const SyllabusFoldersTab: React.FC = () => {
           </View>
         </Portal>
       )}
+
+      {/* Shared Add / Edit Question Modal */}
+      <QuestionEditorModal
+        visible={isEditorModalOpen}
+        editingQuestion={editorModalQuestion}
+        questionNumber={editorQuestionNumber}
+        defaultChapterMapping={
+          selectedFolder && !selectedFolder.isUncategorized
+            ? selectedFolder.exactMapping
+            : undefined
+        }
+        defaultVerified={!isEditor && Boolean(selectedFolder && !selectedFolder.isUncategorized)}
+        onClose={() => {
+          setIsEditorModalOpen(false);
+          setEditorModalQuestion(null);
+        }}
+        onSaved={(savedQ, isNew) => {
+          const strId = String(savedQ.id);
+          if (isNew) {
+            setQuestions((prev) => [savedQ, ...prev]);
+          } else {
+            setQuestions((prev) =>
+              prev.map((item) => (String(item.id) === strId ? { ...item, ...savedQ } : item))
+            );
+          }
+        }}
+        onShowToast={showToast}
+      />
     </View>
   );
 };
@@ -1917,6 +2045,23 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '700',
   },
+  btnAddQuestionHere: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1.5,
+    borderColor: '#059669',
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 8,
+    maxWidth: '100%',
+  },
+  btnAddQuestionHereText: {
+    color: '#065F46',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   btnVerifyFolder: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -2016,8 +2161,11 @@ const styles = StyleSheet.create({
   },
   qRowTop: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'space-between',
-    alignItems: 'center',
+    alignItems: 'flex-start',
+    gap: 8,
+    width: '100%',
   },
   qRowBadges: {
     flexDirection: 'row',
@@ -2025,6 +2173,48 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 6,
     flex: 1,
+    minWidth: 160,
+  },
+  qRowActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: '100%',
+  },
+  btnEditQuestionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 6,
+    backgroundColor: '#EFF6FF',
+    borderWidth: 1,
+    borderColor: '#BFDBFE',
+    maxWidth: '100%',
+  },
+  btnEditQuestionCardText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1E40AF',
+  },
+  btnDeleteQuestionCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingVertical: 4,
+    paddingHorizontal: 9,
+    borderRadius: 6,
+    backgroundColor: '#FEF2F2',
+    borderWidth: 1,
+    borderColor: '#FECACA',
+    maxWidth: '100%',
+  },
+  btnDeleteQuestionCardText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#DC2626',
   },
   qCheckbox: {
     width: 18,

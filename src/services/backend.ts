@@ -2860,6 +2860,13 @@ class BackendService {
       throw new Error('Question editors are not permitted to delete questions.');
     }
     const strId = String(id);
+    if (isRemoteSupabaseConfigured()) {
+      const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const { error } = await supabase.from('questions').delete().eq('id', strId);
+      if (error) {
+        throw new Error(`Failed to delete question from Supabase: ${error.message}`);
+      }
+    }
     this.deletedQuestionIds.add(strId);
     this.questions = this.questions.filter((q) => String(q.id) !== strId);
     delete this.editedQuestions[strId];

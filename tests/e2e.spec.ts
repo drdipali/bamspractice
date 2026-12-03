@@ -279,6 +279,16 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await expect(page.getByRole('button', { name: /Delete/i })).toHaveCount(0);
     await expect(page.getByText(/^Delete$/i)).toHaveCount(0);
 
+    // Also verify Question Editor can open Syllabus Folders and see Edit, but NEVER Delete
+    await page.getByText(/Syllabus Folders/i).first().click();
+    await expect(page.getByText('Charaka Samhita').first()).toBeVisible({ timeout: 10_000 });
+    await page.getByText('Charaka Samhita').first().click();
+    await page.getByText('Sutrasthana').first().click();
+    await page.getByText('Chapter 1', { exact: true }).first().click();
+    await expect(page.getByLabel('Edit Folder Question #1', { exact: true })).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByLabel(/Delete Folder Question/i)).toHaveCount(0);
+    await expect(page.getByText(/^🗑️\s*Delete$/)).toHaveCount(0);
+
     // Return to Builder and Log Out
     await page.getByText('Back to App').click();
     await page.getByLabel('Log Out').click();
@@ -351,6 +361,48 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     await expect(
       page.getByText(/According to Acharya Sushruta what is the total number of Asthi/i)
     ).toBeVisible({ timeout: 10_000 });
+
+    // Add a second question directly via "+ Add Question" button inside folder
+    await page.getByText('+ Add Question', { exact: true }).click();
+    await expect(page.getByText('Add New Question to Cloud DB')).toBeVisible();
+    await expect(
+      page.getByText('Rachana Sharir (Anatomy) > Osteology / Asthi Sharir').last()
+    ).toBeVisible();
+    await expect(page.getByText('✓ Marked as Chapter-Verified')).toBeVisible();
+    await page
+      .getByPlaceholder('Enter question text in English and Hindi/Sanskrit...')
+      .fill('How many Tarunasthi types exist? / तरुणास्थि के कितने प्रकार हैं?');
+    await page.getByPlaceholder('Option A text...').fill('One / एक');
+    await page.getByPlaceholder('Option B text...').fill('Five / पांच');
+    await page
+      .getByPlaceholder('Detailed explanation, commentary (e.g. Chakrapanidatta), or mnemonic...')
+      .fill('Sushruta Sharira 5/20');
+    await page.getByText('Save & Publish to Cloud DB', { exact: true }).click();
+    await expect(page.getByText(/Osteology \/ Asthi Sharir \(2 Qs\)/i)).toBeVisible({
+      timeout: 10_000,
+    });
+
+    // Click Edit on Question #1 and confirm e.stopPropagation() kept checkbox unselected
+    await page.getByLabel('Edit Folder Question #1', { exact: true }).click();
+    await expect(page.getByText(/Edit Question #1/i)).toBeVisible();
+    await expect(page.getByText('Move to Another Folder (All)')).toBeVisible();
+
+    const stemField = page.getByPlaceholder('Enter question text in English and Hindi/Sanskrit...');
+    const currentStem = await stemField.inputValue();
+    await stemField.fill(`${currentStem} [Edited In Folder]`);
+    await page.getByText('Save Changes', { exact: true }).click();
+
+    // Folder stays open and edited stem updates immediately
+    await expect(page.getByText(/\[Edited In Folder\]/)).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText(/Osteology \/ Asthi Sharir \(2 Qs\)/i)).toBeVisible();
+
+    // Delete Question #1 as Super Admin and confirm count drops back to 1 Qs
+    page.once('dialog', (dialog) => dialog.accept());
+    await page.getByLabel('Delete Folder Question #1', { exact: true }).click();
+    await expect(page.getByText(/Osteology \/ Asthi Sharir \(1 Qs\)/i)).toBeVisible({
+      timeout: 10_000,
+    });
+    await expect(page.getByText(/\[Edited In Folder\]/)).toHaveCount(0);
 
     const folderOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
