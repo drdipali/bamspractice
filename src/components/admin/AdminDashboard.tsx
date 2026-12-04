@@ -34,6 +34,7 @@ import {
   UserCheck,
   UserPlus,
   Folder,
+  Star,
 } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { UserRecord } from '../../types/auth';
@@ -42,6 +43,7 @@ import { useApp } from '../../context/AppContext';
 import { QuestionManagement } from './QuestionManagement';
 import { SyllabusFoldersTab } from './SyllabusFoldersTab';
 import { AdminMockBlueprint } from './AdminMockBlueprint';
+import { AdminFeedbackTab } from './AdminFeedbackTab';
 import { AISettingsModal } from './AISettingsModal';
 import { ManageEditorsModal } from './ManageEditorsModal';
 import { GeminiService } from '../../services/gemini';
@@ -50,7 +52,7 @@ export const AdminDashboard: React.FC = () => {
   const { setView, currentUser, refreshQuestions } = useApp();
   const { width } = useWindowDimensions();
   const isMobile = width < 640;
-  const [activeTab, setActiveTab] = useState<'users' | 'cms' | 'folders' | 'blueprint'>('cms');
+  const [activeTab, setActiveTab] = useState<'users' | 'cms' | 'folders' | 'blueprint' | 'feedback'>('cms');
   const [users, setUsers] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
@@ -411,6 +413,22 @@ export const AdminDashboard: React.FC = () => {
             )}
           </TouchableOpacity>
         )}
+
+        {!isEditor && (
+          <TouchableOpacity
+            style={[styles.navTab, activeTab === 'feedback' && styles.navTabActive]}
+            onPress={() => setActiveTab('feedback')}
+            activeOpacity={0.7}
+          >
+            <Star size={15} color={activeTab === 'feedback' ? THEME.colors.brand : THEME.colors.muted} />
+            <Text
+              style={[styles.navTabText, activeTab === 'feedback' && styles.navTabTextActive]}
+              numberOfLines={1}
+            >
+              ⭐ Feedback &amp; Reviews
+            </Text>
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
       {/* Super Admin Live Pending Access Requests Banner + Sync Error Alert */}
@@ -485,6 +503,8 @@ export const AdminDashboard: React.FC = () => {
           <SyllabusFoldersTab />
         ) : activeTab === 'blueprint' ? (
           <AdminMockBlueprint />
+        ) : activeTab === 'feedback' && !isEditor ? (
+          <AdminFeedbackTab />
         ) : (
           <>
             {/* Metric Summary Cards */}

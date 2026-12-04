@@ -198,6 +198,11 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
   });
 
   test('Test 5 — Admin Role & UPI Guardrail', async ({ page }) => {
+    // Before any approved reviews exist, Login Page must hide Testimonials section (no fake quotes)
+    await page.goto('/');
+    await expect(page.getByText('BAMS Practice Builder')).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByText('What BAMS Students Say')).toHaveCount(0);
+
     // Part A: Log in as Question Editor and verify restricted UI
     await loginStaffToAdminConsole(page, EDITOR_USERNAME, EDITOR_PASSCODE);
 
@@ -274,6 +279,7 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
 
     // Assert restricted tabs/buttons are hidden for Question Editor
     await expect(page.getByText(/User Directory/i)).toHaveCount(0);
+    await expect(page.getByText(/Feedback & Reviews/i)).toHaveCount(0);
     await expect(page.getByText(/AI Settings/i)).toHaveCount(0);
     await expect(page.getByText(/Purge All Questions/i)).toHaveCount(0);
     await expect(page.getByRole('button', { name: /Delete/i })).toHaveCount(0);
@@ -472,8 +478,44 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     );
     expect(chapterOverflow).toBe(false);
 
-    // Part C: Locked Student Request Access + FormSubmit Email Alert verification
+    // Part B3: Submit Student Feedback -> Approve in Super Admin -> Verify on Login Page
+    await page.getByLabel('Give Feedback').first().click();
+    await expect(page.getByText('Share Your Feedback')).toBeVisible();
+    await page.getByLabel('Rate 5 stars').click();
+    await page.getByPlaceholder('Enter your name').fill('Dr. Ananya Deshmukh');
+    await page.getByPlaceholder('e.g., Final Year BAMS, Pune').fill('Final Year BAMS, Pune');
+    await page
+      .getByPlaceholder('How is Vedabhyas helping your AIAPGET prep?')
+      .fill('Vedabhyas question bank boosted my confidence!');
+    await page.getByLabel('Submit Feedback').click();
+    await expect(page.getByText('Thank you for your feedback!')).toBeVisible({ timeout: 10_000 });
+
+    // Open Admin Panel -> Feedback & Reviews -> Approve testimonial for Login Page
+    await page.getByLabel('Open Admin Dashboard').click();
+    await expect(page.getByText(/Feedback & Reviews/i)).toBeVisible({ timeout: 10_000 });
+    await page.getByText(/Feedback & Reviews/i).click();
+    await expect(
+      page.getByText(/Vedabhyas question bank boosted my confidence!/i)
+    ).toBeVisible({ timeout: 10_000 });
+    await page.getByLabel('Show on Login Page for Dr. Ananya Deshmukh').click();
+    await expect(
+      page.getByText('Approved: Testimonial is now visible on the Login Page.')
+    ).toBeVisible({ timeout: 10_000 });
+
+    // Log out to Login Screen and verify approved testimonial appears with zero horizontal overflow
+    await page.getByText('Back to App').click();
     await page.getByLabel('Log Out').click();
+    await expect(page.getByText('What BAMS Students Say')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByText('Dr. Ananya Deshmukh')).toBeVisible();
+    await expect(page.getByText('Final Year BAMS, Pune')).toBeVisible();
+    await expect(page.getByText(/Vedabhyas question bank boosted my confidence!/i)).toBeVisible();
+
+    const loginTestimonialsOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth
+    );
+    expect(loginTestimonialsOverflow).toBe(false);
+
+    // Part C: Locked Student Request Access + FormSubmit Email Alert verification
 
     let emailPayload: any = null;
     await page.route('https://formsubmit.co/ajax/dipalichaudhari929@gmail.com', async (route) => {

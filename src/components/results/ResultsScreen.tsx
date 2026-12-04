@@ -6,7 +6,7 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
-import { RotateCcw, ArrowLeft, Trophy, CheckCircle2, X, TrendingUp } from 'lucide-react-native';
+import { RotateCcw, ArrowLeft, Trophy, CheckCircle2, X, TrendingUp, MessageSquareHeart } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 import { Header } from '../common/Header';
@@ -15,6 +15,7 @@ import { ChapterAccuracyList } from './ChapterAccuracyList';
 import { SubjectWeakAreaAnalysis } from './SubjectWeakAreaAnalysis';
 import { IncorrectReviewList } from './IncorrectReviewList';
 import { ClaimQuestionModal } from './ClaimQuestionModal';
+import { FeedbackModal } from '../student/FeedbackModal';
 import { Question } from '../../types';
 
 export const ResultsScreen: React.FC = () => {
@@ -24,6 +25,7 @@ export const ResultsScreen: React.FC = () => {
   const [activeClaimQuestion, setActiveClaimQuestion] = useState<Question | null>(null);
   const [claimedQuestions, setClaimedQuestions] = useState<Record<string | number, boolean>>({});
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
 
   // Auto-dismiss toast after 4 seconds
   useEffect(() => {
@@ -140,6 +142,28 @@ export const ResultsScreen: React.FC = () => {
                 <Text style={styles.growthBtnText}>View My Growth 📈</Text>
               </TouchableOpacity>
             </View>
+
+            {/* Subtle post-quiz feedback prompt */}
+            <View style={styles.feedbackPromptCard}>
+              <View style={{ flex: 1, minWidth: 180 }}>
+                <Text style={styles.feedbackPromptTitle}>
+                  {results.isMockTest
+                    ? 'Finished the Full Mock Test! How was your experience?'
+                    : 'Enjoying Vedabhyas AIAPGET Prep?'}
+                </Text>
+                <Text style={styles.feedbackPromptSub}>
+                  Share quick feedback to help us keep improving for BAMS students.
+                </Text>
+              </View>
+              <TouchableOpacity
+                style={styles.feedbackPromptBtn}
+                onPress={() => setIsFeedbackOpen(true)}
+                activeOpacity={0.8}
+              >
+                <MessageSquareHeart size={14} color="#047857" />
+                <Text style={styles.feedbackPromptBtnText}>💬 Give Feedback</Text>
+              </TouchableOpacity>
+            </View>
           </View>
 
           {/* Detailed Incorrect Questions Review with Claim / Report Error Feature */}
@@ -159,6 +183,12 @@ export const ResultsScreen: React.FC = () => {
         question={activeClaimQuestion}
         onClose={() => setActiveClaimQuestion(null)}
         onSubmit={handleClaimSubmit}
+      />
+
+      <FeedbackModal
+        visible={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        onSubmitted={() => setToastMessage('Thank you for your feedback!')}
       />
     </View>
   );
@@ -304,5 +334,44 @@ const styles = StyleSheet.create({
   },
   btnDisabled: {
     opacity: 0.45,
+  },
+  feedbackPromptCard: {
+    marginTop: 14,
+    backgroundColor: '#F0FDF4',
+    borderWidth: 1,
+    borderColor: '#BBF7D0',
+    borderRadius: THEME.radius.md,
+    padding: 12,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+  },
+  feedbackPromptTitle: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  feedbackPromptSub: {
+    fontSize: 11.5,
+    color: '#15803D',
+    marginTop: 2,
+  },
+  feedbackPromptBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1.5,
+    borderColor: '#059669',
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+    borderRadius: THEME.radius.sm,
+  },
+  feedbackPromptBtnText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#047857',
   },
 });

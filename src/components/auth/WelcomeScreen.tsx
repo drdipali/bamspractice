@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -19,9 +19,12 @@ import {
   EyeOff,
   AlertCircle,
   ArrowRight,
+  Star,
 } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
+import { backend } from '../../services/backend';
+import { StudentFeedback } from '../../types';
 
 export const WelcomeScreen: React.FC = () => {
   const { logIn, signUp } = useApp();
@@ -33,6 +36,22 @@ export const WelcomeScreen: React.FC = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [testimonials, setTestimonials] = useState<StudentFeedback[]>([]);
+
+  useEffect(() => {
+    let mounted = true;
+    backend
+      .getApprovedTestimonials(6)
+      .then((rows) => {
+        if (mounted && Array.isArray(rows)) {
+          setTestimonials(rows);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, []);
 
   const handleSubmit = async () => {
     setErrorMessage('');
@@ -319,6 +338,36 @@ export const WelcomeScreen: React.FC = () => {
         <Text style={styles.footerNote}>
           1,179 Chapters · 25 Classical Texts · Real PG Entrance Exam MCQs
         </Text>
+
+        {/* Admin-Approved Student Testimonials (strictly hidden if none approved) */}
+        {testimonials.length > 0 && (
+          <View style={styles.testimonialsSection}>
+            <Text style={styles.testimonialsHeading}>What BAMS Students Say</Text>
+            <View style={styles.testimonialsGrid}>
+              {testimonials.map((t) => (
+                <View key={t.id} style={styles.testimonialCard}>
+                  <View style={styles.testimonialStarsRow}>
+                    {[1, 2, 3, 4, 5].map((s) => (
+                      <Star
+                        key={s}
+                        size={13}
+                        color={s <= t.rating ? '#D97706' : '#CBD5E1'}
+                        fill={s <= t.rating ? '#F59E0B' : 'transparent'}
+                      />
+                    ))}
+                  </View>
+                  <Text style={styles.testimonialQuote}>&ldquo;{t.message}&rdquo;</Text>
+                  <View style={styles.testimonialAuthorRow}>
+                    <Text style={styles.testimonialName}>{t.student_name}</Text>
+                    {t.college_or_year ? (
+                      <Text style={styles.testimonialCollege}>{t.college_or_year}</Text>
+                    ) : null}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -540,5 +589,68 @@ const styles = StyleSheet.create({
     color: THEME.colors.muted,
     marginTop: 20,
     textAlign: 'center',
+  },
+  testimonialsSection: {
+    width: '100%',
+    maxWidth: 880,
+    marginTop: 28,
+    alignItems: 'center',
+    gap: 12,
+  },
+  testimonialsHeading: {
+    fontFamily: THEME.fonts.serif,
+    fontSize: 16,
+    fontWeight: '700',
+    color: THEME.colors.ink,
+    textAlign: 'center',
+  },
+  testimonialsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'center',
+    gap: 12,
+    width: '100%',
+    maxWidth: '100%',
+  },
+  testimonialCard: {
+    flexGrow: 1,
+    flexBasis: 260,
+    width: '100%',
+    maxWidth: 320,
+    backgroundColor: THEME.colors.surface,
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+    borderRadius: THEME.radius.md,
+    padding: 14,
+    gap: 8,
+    shadowColor: '#000',
+    shadowOpacity: 0.04,
+    shadowRadius: 6,
+    elevation: 2,
+  },
+  testimonialStarsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+  },
+  testimonialQuote: {
+    fontSize: 12.5,
+    color: THEME.colors.ink,
+    lineHeight: 18,
+  },
+  testimonialAuthorRow: {
+    paddingTop: 6,
+    borderTopWidth: 1,
+    borderTopColor: THEME.colors.line,
+    gap: 2,
+  },
+  testimonialName: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  testimonialCollege: {
+    fontSize: 11,
+    color: THEME.colors.muted,
   },
 });

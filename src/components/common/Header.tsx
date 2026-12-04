@@ -1,11 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { StyleSheet, Text, TouchableOpacity, useWindowDimensions, View } from 'react-native';
-import { LogOut, Shield, User } from 'lucide-react-native';
+import { CheckCircle2, LogOut, MessageSquare, Shield, User } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { useApp } from '../../context/AppContext';
 import { Language } from '../../types';
 import { isUserAdmin } from '../../services/backend';
 import { SegmentedControl } from './SegmentedControl';
+import { FeedbackModal } from '../student/FeedbackModal';
 
 interface HeaderProps {
   title?: string;
@@ -21,6 +22,16 @@ export const Header: React.FC<HeaderProps> = ({
   const { language, setLanguage, currentUser, logOut, navigateToAdmin, view } = useApp();
   const { width } = useWindowDimensions();
   const isMobile = width < 640;
+  const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
+  const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+
+  const handleFeedbackSubmitted = () => {
+    const msg = 'Thank you for your feedback!';
+    setFeedbackToast(msg);
+    setTimeout(() => {
+      setFeedbackToast((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  };
 
   const langOptions: { value: Language; label: string }[] = [
     { value: 'en', label: 'En' },
@@ -87,7 +98,7 @@ export const Header: React.FC<HeaderProps> = ({
             {renderUserBadge(true)}
           </View>
 
-          {/* Row 2: En | हिन्दी | Both toggle & Optional Right Action */}
+          {/* Row 2: En | हिन्दी | Both toggle & Feedback / Right Action */}
           <View style={styles.mobileRow2}>
             <View style={styles.langAreaMobile}>
               <SegmentedControl
@@ -98,9 +109,23 @@ export const Header: React.FC<HeaderProps> = ({
               />
             </View>
 
-            {rightAction ? (
-              <View style={styles.rightActionAreaMobile}>{rightAction}</View>
-            ) : null}
+            <View style={styles.mobileRightActions}>
+              {currentUser && view !== 'admin' && view !== 'auth' ? (
+                <TouchableOpacity
+                  style={styles.feedbackBtnCompact}
+                  onPress={() => setIsFeedbackOpen(true)}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Give Feedback"
+                >
+                  <MessageSquare size={12} color="#047857" />
+                  <Text style={styles.feedbackBtnTextCompact}>💬 Feedback</Text>
+                </TouchableOpacity>
+              ) : null}
+
+              {rightAction ? (
+                <View style={styles.rightActionAreaMobile}>{rightAction}</View>
+              ) : null}
+            </View>
           </View>
         </View>
       ) : (
@@ -114,6 +139,18 @@ export const Header: React.FC<HeaderProps> = ({
             {renderUserBadge(false)}
 
             <View style={styles.actionAndLangRow}>
+              {currentUser && view !== 'admin' && view !== 'auth' ? (
+                <TouchableOpacity
+                  style={styles.feedbackBtn}
+                  onPress={() => setIsFeedbackOpen(true)}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Give Feedback"
+                >
+                  <MessageSquare size={13} color="#047857" />
+                  <Text style={styles.feedbackBtnText}>💬 Feedback</Text>
+                </TouchableOpacity>
+              ) : null}
+
               <View style={styles.langArea}>
                 <SegmentedControl
                   options={langOptions}
@@ -130,6 +167,19 @@ export const Header: React.FC<HeaderProps> = ({
           </View>
         </View>
       )}
+
+      {feedbackToast ? (
+        <View style={styles.feedbackToastBanner}>
+          <CheckCircle2 size={14} color="#FFFFFF" />
+          <Text style={styles.feedbackToastText}>{feedbackToast}</Text>
+        </View>
+      ) : null}
+
+      <FeedbackModal
+        visible={isFeedbackOpen}
+        onClose={() => setIsFeedbackOpen(false)}
+        onSubmitted={handleFeedbackSubmitted}
+      />
     </View>
   );
 };
@@ -186,7 +236,61 @@ const styles = StyleSheet.create({
     gap: 8,
     width: '100%',
     maxWidth: '100%',
-    flexWrap: 'nowrap',
+    flexWrap: 'wrap',
+  },
+  mobileRightActions: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
+  },
+  feedbackBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: THEME.radius.md,
+  },
+  feedbackBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  feedbackBtnCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingVertical: 4,
+    paddingHorizontal: 8,
+    borderRadius: THEME.radius.sm,
+  },
+  feedbackBtnTextCompact: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  feedbackToastBanner: {
+    marginTop: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#065F46',
+    borderRadius: 8,
+    paddingVertical: 7,
+    paddingHorizontal: 12,
+  },
+  feedbackToastText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#FFFFFF',
   },
   langAreaMobile: {
     flex: 1,

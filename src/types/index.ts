@@ -88,6 +88,16 @@ export interface SyllabusTopic {
   created_at?: string;
 }
 
+export interface StudentFeedback {
+  id: string;
+  student_name: string;
+  college_or_year?: string | null;
+  rating: number;
+  message: string;
+  show_on_login: boolean;
+  created_at: string;
+}
+
 export interface SthanaDef {
   name: string;
   count: number;

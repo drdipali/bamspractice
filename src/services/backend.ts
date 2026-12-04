@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { createClient } from '@supabase/supabase-js';
 import { UserRecord, QuizAttemptRecord, StaffAccount } from '../types/auth';
-import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentProgressLog, SyllabusTopic } from '../types';
+import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentFeedback, StudentProgressLog, SyllabusTopic } from '../types';
 import { INITIAL_SEED_QUESTIONS } from './seedQuestions';
 import { ALL_CHAPTERS, RAW_TREE } from '../constants/syllabusData';
 import { findTaxonomySubject } from '../data/syllabusTaxonomy';
@@ -45,6 +45,7 @@ const MANUALLY_VERIFIED_KEY = 'bams_manually_verified_v1';
 const MOCK_BLUEPRINT_STORAGE_KEY = 'bams_mock_blueprint_v1';
 const STUDENT_PROGRESS_STORAGE_KEY = 'bams_student_progress_logs_v1';
 const SYLLABUS_TOPICS_STORAGE_KEY = 'bams_syllabus_topics_v1';
+const STUDENT_FEEDBACK_STORAGE_KEY = 'bams_student_feedback_v1';
 const FALLBACK_DEFAULT_SHEET_URL =
   'https://docs.google.com/spreadsheets/d/1-3E3lVtbN-rAQ69FRb8xric5KsV48TPVbctyxahSu5s/edit?usp=sharing';
 
@@ -702,6 +703,7 @@ class BackendService {
   private mockBlueprint: MockBlueprintItem[] = [];
   private staffAccounts: StaffAccount[] = [];
   private syllabusTopics: SyllabusTopic[] = [];
+  private studentFeedback: StudentFeedback[] = [];
   private isInitialized = false;
   private lastCloudSyncError: string | null = null;
   private isSyncingFromCloud: boolean = false;
@@ -1130,6 +1132,17 @@ class BackendService {
       } else {
         this.mockBlueprint = [...DEFAULT_MOCK_BLUEPRINT];
         await AsyncStorage.setItem(MOCK_BLUEPRINT_STORAGE_KEY, JSON.stringify(this.mockBlueprint)).catch(() => {});
+      }
+
+      // 6. Student Feedback & Testimonials local fallback cache
+      const storedFeedback = await AsyncStorage.getItem(STUDENT_FEEDBACK_STORAGE_KEY).catch(() => null);
+      if (storedFeedback) {
+        try {
+          const parsedFeedback = JSON.parse(storedFeedback);
+          if (Array.isArray(parsedFeedback)) {
+            this.studentFeedback = parsedFeedback;
+          }
+        } catch {}
       }
     } catch (e) {
       console.warn('Backend initialization error:', e);
@@ -3589,6 +3602,205 @@ class BackendService {
     }
 
     return [];
+  }
+
+  // ==========================================
+  // STUDENT FEEDBACK & TESTIMONIALS
+  // ==========================================
+
+  private createFeedbackUuid(): string {
+    const gCrypto = typeof globalThis !== 'undefined' ? (globalThis as any).crypto : undefined;
+    if (gCrypto && typeof gCrypto.randomUUID === 'function') {
+      return gCrypto.randomUUID();
+    }
+    return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (c) => {
+      const r = (Math.random() * 16) | 0;
+      const v = c === 'x' ? r : (r & 0x3) | 0x8;
+      return v.toString(16);
+    });
+  }
+
+  async submitStudentFeedback(input: {
+    student_name: string;
+    college_or_year?: string;
+    rating: number;
+    message: string;
+  }): Promise<StudentFeedback> {
+    await this.initialize();
+    const cleanName = (input.student_name || '').trim();
+    const cleanCollege = (input.college_or_year || '').trim();
+    const cleanMessage = (input.message || '').trim();
+    const safeRating = Math.min(5, Math.max(1, Math.round(Number(input.rating) || 0)));
+
+    if (!cleanName) {
+      throw new Error('Please enter your name.');
+    }
+    if (!cleanMessage) {
+      throw new Error('Please share a brief review message before submitting.');
+    }
+
+    let created: StudentFeedback = {
+      id: this.createFeedbackUuid(),
+      student_name: cleanName,
+      college_or_year: cleanCollege || null,
+      rating: safeRating,
+      message: cleanMessage,
+      show_on_login: false,
+      created_at: new Date().toISOString(),
+    };
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createFreshSupabaseClient();
+      const { data, error } = await client
+        .from('student_feedback')
+        .insert([
+          {
+            id: created.id,
+            student_name: cleanName,
+            college_or_year: cleanCollege || null,
+            rating: safeRating,
+            message: cleanMessage,
+            show_on_login: false,
+          },
+        ])
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(`Failed to submit feedback to Supabase: ${error.message}`);
+      }
+      if (data) {
+        created = data as StudentFeedback;
+      }
+    }
+
+    this.studentFeedback = [
+      created,
+      ...this.studentFeedback.filter((item) => item.id !== created.id),
+    ];
+    await AsyncStorage.setItem(
+      STUDENT_FEEDBACK_STORAGE_KEY,
+      JSON.stringify(this.studentFeedback)
+    ).catch(() => {});
+
+    return created;
+  }
+
+  async getAllStudentFeedback(): Promise<StudentFeedback[]> {
+    await this.initialize();
+    if (this.currentUser?.role === 'question_editor') {
+      throw new Error('Only Super Admin can moderate student feedback.');
+    }
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createFreshSupabaseClient();
+      const { data, error } = await client
+        .from('student_feedback')
+        .select('*')
+        .order('created_at', { ascending: false });
+
+      if (error) {
+        throw new Error(`Failed to load student feedback from Supabase: ${error.message}`);
+      }
+      if (data) {
+        this.studentFeedback = data as StudentFeedback[];
+        await AsyncStorage.setItem(
+          STUDENT_FEEDBACK_STORAGE_KEY,
+          JSON.stringify(this.studentFeedback)
+        ).catch(() => {});
+      }
+    }
+
+    return [...this.studentFeedback].sort(
+      (a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+    );
+  }
+
+  async getApprovedTestimonials(limit = 6): Promise<StudentFeedback[]> {
+    await this.initialize();
+
+    if (isRemoteSupabaseConfigured()) {
+      try {
+        const client = createFreshSupabaseClient();
+        const { data, error } = await client
+          .from('student_feedback')
+          .select('*')
+          .eq('show_on_login', true)
+          .order('created_at', { ascending: false })
+          .limit(limit);
+
+        if (!error && Array.isArray(data)) {
+          return data as StudentFeedback[];
+        }
+      } catch (err) {
+        console.warn('[Backend] Failed loading approved testimonials from Supabase:', err);
+      }
+    }
+
+    return [...this.studentFeedback]
+      .filter((item) => Boolean(item.show_on_login))
+      .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
+      .slice(0, limit);
+  }
+
+  async toggleFeedbackShowOnLogin(id: string, showOnLogin: boolean): Promise<StudentFeedback> {
+    await this.initialize();
+    if (this.currentUser?.role === 'question_editor') {
+      throw new Error('Only Super Admin can approve testimonials.');
+    }
+
+    let updated: StudentFeedback | undefined = this.studentFeedback.find((f) => f.id === id);
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createFreshSupabaseClient();
+      const { data, error } = await client
+        .from('student_feedback')
+        .update({ show_on_login: showOnLogin })
+        .eq('id', id)
+        .select('*')
+        .single();
+
+      if (error) {
+        throw new Error(`Failed to update testimonial visibility in Supabase: ${error.message}`);
+      }
+      if (data) {
+        updated = data as StudentFeedback;
+      }
+    }
+
+    if (!updated) {
+      throw new Error('Feedback entry not found.');
+    }
+
+    const nextItem: StudentFeedback = { ...updated, show_on_login: showOnLogin };
+    this.studentFeedback = this.studentFeedback.map((f) => (f.id === id ? nextItem : f));
+    await AsyncStorage.setItem(
+      STUDENT_FEEDBACK_STORAGE_KEY,
+      JSON.stringify(this.studentFeedback)
+    ).catch(() => {});
+
+    return nextItem;
+  }
+
+  async deleteStudentFeedback(id: string): Promise<void> {
+    await this.initialize();
+    if (this.currentUser?.role === 'question_editor') {
+      throw new Error('Only Super Admin can delete student feedback.');
+    }
+
+    if (isRemoteSupabaseConfigured()) {
+      const client = createFreshSupabaseClient();
+      const { error } = await client.from('student_feedback').delete().eq('id', id);
+      if (error) {
+        throw new Error(`Failed to delete feedback from Supabase: ${error.message}`);
+      }
+    }
+
+    this.studentFeedback = this.studentFeedback.filter((f) => f.id !== id);
+    await AsyncStorage.setItem(
+      STUDENT_FEEDBACK_STORAGE_KEY,
+      JSON.stringify(this.studentFeedback)
+    ).catch(() => {});
   }
 }
 
