@@ -452,6 +452,20 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     });
     await expect(page.getByText('Temporary Bulk Delete Probe Question')).toHaveCount(0);
 
+    // Sticky Folder Search: filter inside folder (#1 / Clear) and toggle Search all subjects (#193)
+    const folderSearchInput = page.getByLabel('Search Folder Questions Input');
+    await expect(folderSearchInput).toBeVisible();
+    await folderSearchInput.fill('#1');
+    await page.getByLabel('Search Folder Questions', { exact: true }).click();
+    await expect(page.getByText('Showing 1 match out of 1 Qs')).toBeVisible();
+    await page.getByLabel('Search all subjects').click();
+    await folderSearchInput.fill('#193');
+    await page.getByLabel('Search Folder Questions', { exact: true }).click();
+    await expect(page.getByText(/Showing \d+ match(?:es)? out of \d[\d,]* Qs/)).toBeVisible();
+    await expect(page.getByLabel('Edit Folder Question #193', { exact: true })).toBeVisible();
+    await page.getByLabel('Clear Folder Search').click();
+    await page.getByLabel('Search inside this folder').click();
+
     const folderOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );

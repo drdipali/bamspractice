@@ -87,6 +87,7 @@ import { GoogleDriveSyncModal } from './GoogleDriveSyncModal';
 import { Portal } from '../common/Portal';
 import { PreImportProcessorPanel } from './PreImportProcessorPanel';
 import { batchRandomizeOptions } from '../../utils/questionProcessor';
+import { matchesQuestionSearch } from '../../utils/questionSearch';
 import { TaxonomyTargetSelector } from './TaxonomyTargetSelector';
 import { QuestionEditorModal } from './QuestionEditorModal';
 import {
@@ -124,6 +125,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   const [questions, setQuestions] = useState<Question[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [searchInputText, setSearchInputText] = useState<string>('');
   const [selectedTypeFilter, setSelectedTypeFilter] = useState<string>('all');
   const [visibleCount, setVisibleCount] = useState<number>(50);
 
@@ -1008,7 +1010,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
 
   // Filtered & Paginated questions
   const filteredQuestions = useMemo(() => {
-    return questions.filter((q) => {
+    return questions.filter((q, idx) => {
       if (selectedTypeFilter === 'editor_uploads') {
         const creator = q.created_by || q.createdBy;
         if (isQuestionChapterVerified(q) || !creator) return false;
@@ -1074,8 +1076,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
       }
 
       if (searchQuery.trim()) {
-        const text = `${q.stem} ${q.chapterName || ''} ${q.r || ''} ${q.explanation || ''}`.toLowerCase();
-        return text.includes(searchQuery.toLowerCase().trim());
+        return matchesQuestionSearch(q, searchQuery, idx + 1);
       }
       return true;
     });
@@ -2423,25 +2424,63 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
       <View style={styles.cardContainer}>
         {/* Search & Type Filter */}
         <View style={styles.filterSection}>
-          <View style={styles.searchBar}>
-            <Search size={16} color={THEME.colors.muted} />
-            <TextInput
-              style={styles.searchInput}
-              value={searchQuery}
-              onChangeText={setSearchQuery}
-              placeholder={
-                questions.length > 0
-                  ? `Search ${questions.length.toLocaleString()} questions by stem, chapter, or reference...`
-                  : 'Search questions by stem, chapter, or reference...'
-              }
-              placeholderTextColor={THEME.colors.muted}
-            />
-            {searchQuery ? (
-              <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <X size={16} color={THEME.colors.muted} />
+          <View style={styles.searchBarRow}>
+            <View style={styles.searchBar}>
+              <Search size={16} color={THEME.colors.muted} />
+              <TextInput
+                style={styles.searchInput}
+                value={searchInputText}
+                onChangeText={(txt) => {
+                  setSearchInputText(txt);
+                  setSearchQuery(txt);
+                }}
+                onSubmitEditing={() => setSearchQuery(searchInputText)}
+                placeholder={
+                  questions.length > 0
+                    ? `Search ${questions.length.toLocaleString()} questions (#num, ID, English/Hindi, options, exp, ref)...`
+                    : 'Search #num, ID, English/Hindi, options, explanation, reference...'
+                }
+                placeholderTextColor={THEME.colors.muted}
+                returnKeyType="search"
+                accessibilityLabel="Search CMS Questions Input"
+              />
+            </View>
+
+            <TouchableOpacity
+              style={styles.btnCmsSearch}
+              onPress={() => setSearchQuery(searchInputText)}
+              activeOpacity={0.8}
+              accessibilityLabel="Search CMS Questions"
+            >
+              <Search size={13} color="#FFFFFF" />
+              <Text style={styles.btnCmsSearchText}>Search</Text>
+            </TouchableOpacity>
+
+            {searchInputText ? (
+              <TouchableOpacity
+                style={styles.btnCmsClearSearch}
+                onPress={() => {
+                  setSearchInputText('');
+                  setSearchQuery('');
+                }}
+                activeOpacity={0.8}
+                accessibilityLabel="Clear CMS Search"
+              >
+                <X size={13} color="#475569" />
+                <Text style={styles.btnCmsClearSearchText}>Clear</Text>
               </TouchableOpacity>
             ) : null}
           </View>
+
+          {searchQuery.trim() ? (
+            <View style={styles.cmsSearchResultBar}>
+              <Text style={styles.cmsSearchResultText}>
+                Showing {filteredQuestions.length.toLocaleString()}{' '}
+                {filteredQuestions.length === 1 ? 'match' : 'matches'} out of{' '}
+                {questions.length.toLocaleString()} Qs
+              </Text>
+            </View>
+          ) : null}
 
           {/* Active Cascading Filter Bar */}
           {(selectedSubjectFilter || selectedSthanaFilter || selectedChapterFilter) && (
@@ -4708,7 +4747,16 @@ const styles = StyleSheet.create({
     width: '100%',
     maxWidth: '100%',
   },
+  searchBarRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+  },
   searchBar: {
+    flex: 1,
+    minWidth: 190,
     flexDirection: 'row',
     alignItems: 'center',
     backgroundColor: '#F8F9FA',
@@ -4724,6 +4772,52 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.colors.ink,
     height: '100%',
+    minWidth: 0,
+  },
+  btnCmsSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.colors.brand,
+    paddingHorizontal: 14,
+    height: 42,
+    borderRadius: 8,
+  },
+  btnCmsSearchText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  btnCmsClearSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+    paddingHorizontal: 11,
+    height: 42,
+    borderRadius: 8,
+  },
+  btnCmsClearSearchText: {
+    color: '#475569',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  cmsSearchResultBar: {
+    alignSelf: 'flex-start',
+    marginTop: 8,
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  cmsSearchResultText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#92400E',
   },
   filterPillRow: {
     flexDirection: 'row',

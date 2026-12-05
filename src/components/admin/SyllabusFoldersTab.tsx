@@ -21,11 +21,13 @@ import {
   FolderInput,
   FolderOpen,
   FolderPlus,
+  Globe,
   Home,
   Lock,
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   Upload,
   X,
@@ -42,6 +44,7 @@ import {
 import { backend, isQuestionEditor } from '../../services/backend';
 import { useApp } from '../../context/AppContext';
 import { isQuestionChapterVerified, isUncategorizedQuestion } from '../../utils/chapterMapper';
+import { matchesQuestionSearch } from '../../utils/questionSearch';
 import { parseSpreadsheetBuffer, SpreadsheetParseResult } from '../../utils/spreadsheetHelper';
 import { Portal } from '../common/Portal';
 import { TaxonomyTargetSelector } from './TaxonomyTargetSelector';
@@ -107,6 +110,11 @@ export const SyllabusFoldersTab: React.FC = () => {
 
   // Bulk Verify & Move state inside Folder view
   const [selectedQIds, setSelectedQIds] = useState<Set<string>>(new Set());
+  const [folderSearchInput, setFolderSearchInput] = useState<string>('');
+  const [folderSearchQuery, setFolderSearchQuery] = useState<string>('');
+  const [folderSearchScope, setFolderSearchScope] = useState<'folder' | 'all'>('folder');
+  const [rootSearchInput, setRootSearchInput] = useState<string>('');
+  const [rootSearchQuery, setRootSearchQuery] = useState<string>('');
   const [isVerifyingFolder, setIsVerifyingFolder] = useState<boolean>(false);
   const [isMoveModalOpen, setIsMoveModalOpen] = useState<boolean>(false);
   const [moveSamhita, setMoveSamhita] = useState<string>('Rachana Sharir (Anatomy)');
@@ -150,9 +158,12 @@ export const SyllabusFoldersTab: React.FC = () => {
     loadFolderData();
   }, []);
 
-  // Reset per-folder selection whenever changing folders
+  // Reset per-folder selection & search whenever changing folders
   useEffect(() => {
     setSelectedQIds(new Set());
+    setFolderSearchInput('');
+    setFolderSearchQuery('');
+    setFolderSearchScope('folder');
   }, [selectedFolder?.exactMapping]);
 
   const getQuestionRawMapping = (q: Question): string => {
@@ -370,6 +381,47 @@ export const SyllabusFoldersTab: React.FC = () => {
     const targetLower = selectedFolder.exactMapping.toLowerCase();
     return questions.filter((q) => getQuestionRawMapping(q).toLowerCase() === targetLower);
   }, [selectedFolder, questions, uncategorizedQuestions]);
+
+  // Filtered entries inside Folder View (respecting Search inside this folder vs Search all subjects)
+  const filteredFolderEntries = useMemo(() => {
+    const trimmed = folderSearchQuery.trim();
+    if (folderSearchScope === 'all') {
+      if (!trimmed) {
+        return folderQuestions.map((q, idx) => ({ q, displayNum: idx + 1 }));
+      }
+      const matches: { q: Question; displayNum: number }[] = [];
+      questions.forEach((q, idx) => {
+        if (matchesQuestionSearch(q, trimmed, idx + 1)) {
+          matches.push({ q, displayNum: idx + 1 });
+        }
+      });
+      return matches;
+    }
+
+    const base = folderQuestions.map((q, idx) => ({ q, displayNum: idx + 1 }));
+    if (!trimmed) return base;
+    return base.filter(({ q, displayNum }) => matchesQuestionSearch(q, trimmed, displayNum));
+  }, [folderQuestions, questions, folderSearchQuery, folderSearchScope]);
+
+  const visibleFolderEntries = useMemo(() => {
+    if (folderSearchScope === 'all' && folderSearchQuery.trim().length > 0) {
+      return filteredFolderEntries.slice(0, 100);
+    }
+    return filteredFolderEntries;
+  }, [filteredFolderEntries, folderSearchScope, folderSearchQuery]);
+
+  // Global search entries when browsing Drive View root / subject folders
+  const rootSearchMatches = useMemo(() => {
+    const trimmed = rootSearchQuery.trim();
+    if (!trimmed || selectedFolder) return [];
+    const matches: { q: Question; displayNum: number }[] = [];
+    questions.forEach((q, idx) => {
+      if (matchesQuestionSearch(q, trimmed, idx + 1)) {
+        matches.push({ q, displayNum: idx + 1 });
+      }
+    });
+    return matches;
+  }, [questions, rootSearchQuery, selectedFolder]);
 
   const folderUnverifiedQuestions = useMemo(() => {
     return folderQuestions.filter((q) => !isQuestionChapterVerified(q));
@@ -652,10 +704,11 @@ export const SyllabusFoldersTab: React.FC = () => {
   };
 
   const toggleSelectAllFolderQuestions = () => {
-    if (selectedQIds.size === folderQuestions.length) {
+    const visibleIds = visibleFolderEntries.map(({ q }) => String(q.id));
+    if (visibleIds.length > 0 && visibleIds.every((id) => selectedQIds.has(id))) {
       setSelectedQIds(new Set());
     } else {
-      setSelectedQIds(new Set(folderQuestions.map((q) => String(q.id))));
+      setSelectedQIds(new Set(visibleIds));
     }
   };
 
@@ -941,13 +994,140 @@ export const SyllabusFoldersTab: React.FC = () => {
             </View>
           </View>
 
-          {folderQuestions.length === 0 ? (
+          {/* Sticky Search Bar inside Folder View */}
+          <View style={styles.stickySearchWrapper}>
+            <View style={styles.searchBarRow}>
+              <View style={styles.searchInputWrap}>
+                <Search size={15} color={THEME.colors.muted} />
+                <TextInput
+                  style={styles.searchInput}
+                  value={folderSearchInput}
+                  onChangeText={(txt) => {
+                    setFolderSearchInput(txt);
+                    setFolderSearchQuery(txt);
+                  }}
+                  onSubmitEditing={() => setFolderSearchQuery(folderSearchInput)}
+                  placeholder={
+                    folderSearchScope === 'all'
+                      ? 'Search #num, ID, English/Hindi, options, explanation across all subjects...'
+                      : 'Search #num (e.g. #193), English/Hindi text, options, explanation...'
+                  }
+                  placeholderTextColor={THEME.colors.muted}
+                  returnKeyType="search"
+                  accessibilityLabel="Search Folder Questions Input"
+                />
+              </View>
+
+              <TouchableOpacity
+                style={styles.btnSearchAction}
+                onPress={() => setFolderSearchQuery(folderSearchInput)}
+                activeOpacity={0.8}
+                accessibilityLabel="Search Folder Questions"
+              >
+                <Search size={13} color="#FFFFFF" />
+                <Text style={styles.btnSearchActionText}>Search</Text>
+              </TouchableOpacity>
+
+              {folderSearchInput.length > 0 && (
+                <TouchableOpacity
+                  style={styles.btnClearSearchAction}
+                  onPress={() => {
+                    setFolderSearchInput('');
+                    setFolderSearchQuery('');
+                  }}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Clear Folder Search"
+                >
+                  <X size={13} color="#475569" />
+                  <Text style={styles.btnClearSearchActionText}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            <View style={styles.searchMetaRow}>
+              <View style={styles.searchScopeGroup}>
+                <TouchableOpacity
+                  style={[
+                    styles.scopePill,
+                    folderSearchScope === 'folder' && styles.scopePillActive,
+                  ]}
+                  onPress={() => setFolderSearchScope('folder')}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Search inside this folder"
+                >
+                  <FolderOpen
+                    size={12}
+                    color={folderSearchScope === 'folder' ? '#065F46' : '#64748B'}
+                  />
+                  <Text
+                    style={[
+                      styles.scopePillText,
+                      folderSearchScope === 'folder' && styles.scopePillTextActive,
+                    ]}
+                  >
+                    Search inside this folder
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={[
+                    styles.scopePill,
+                    folderSearchScope === 'all' && styles.scopePillActiveGlobal,
+                  ]}
+                  onPress={() => setFolderSearchScope('all')}
+                  activeOpacity={0.75}
+                  accessibilityLabel="Search all subjects"
+                >
+                  <Globe
+                    size={12}
+                    color={folderSearchScope === 'all' ? '#1D4ED8' : '#64748B'}
+                  />
+                  <Text
+                    style={[
+                      styles.scopePillText,
+                      folderSearchScope === 'all' && styles.scopePillTextActiveGlobal,
+                    ]}
+                  >
+                    Search all subjects
+                  </Text>
+                </TouchableOpacity>
+              </View>
+
+              {folderSearchQuery.trim().length > 0 && (
+                <View style={styles.searchCountBadge}>
+                  <Text style={styles.searchCountBadgeText}>
+                    Showing {filteredFolderEntries.length.toLocaleString()}{' '}
+                    {filteredFolderEntries.length === 1 ? 'match' : 'matches'} out of{' '}
+                    {(folderSearchScope === 'all'
+                      ? questions.length
+                      : folderQuestions.length
+                    ).toLocaleString()}{' '}
+                    Qs
+                  </Text>
+                </View>
+              )}
+            </View>
+          </View>
+
+          {folderQuestions.length === 0 && !(folderSearchScope === 'all' && folderSearchQuery.trim().length > 0) ? (
             <View style={styles.emptyFolderBox}>
               <FolderOpen size={36} color={THEME.colors.muted} />
               <Text style={styles.emptyFolderTitle}>This folder is empty yet</Text>
               <Text style={styles.emptyFolderSub}>
                 Click &quot;Add Question&quot; or &quot;Upload Excel / CSV Here&quot; above to add questions directly into{' '}
                 {selectedFolder.exactMapping}.
+              </Text>
+            </View>
+          ) : visibleFolderEntries.length === 0 ? (
+            <View style={styles.emptyFolderBox}>
+              <Search size={32} color={THEME.colors.muted} />
+              <Text style={styles.emptyFolderTitle}>
+                No matching questions for &quot;{folderSearchQuery.trim()}&quot;
+              </Text>
+              <Text style={styles.emptyFolderSub}>
+                {folderSearchScope === 'folder'
+                  ? 'Try switching to "Search all subjects" above or click Clear to view all questions in this folder.'
+                  : 'Try searching by a different keyword, Hindi phrase, option text, or question #number.'}
               </Text>
             </View>
           ) : (
@@ -959,9 +1139,10 @@ export const SyllabusFoldersTab: React.FC = () => {
                   activeOpacity={0.7}
                 >
                   <Text style={styles.selectAllBtnText}>
-                    {selectedQIds.size === folderQuestions.length
+                    {visibleFolderEntries.length > 0 &&
+                    visibleFolderEntries.every(({ q }) => selectedQIds.has(String(q.id)))
                       ? '☑ Deselect All'
-                      : `☐ Select All (${folderQuestions.length})`}
+                      : `☐ Select All (${visibleFolderEntries.length})`}
                   </Text>
                 </TouchableOpacity>
                 {selectedQIds.size > 0 && (
@@ -970,10 +1151,15 @@ export const SyllabusFoldersTab: React.FC = () => {
                     {!isEditor ? ' or "Delete Selected"' : ''} above
                   </Text>
                 )}
+                {folderSearchScope === 'all' && filteredFolderEntries.length > 100 && (
+                  <Text style={styles.searchCapNote}>
+                    Showing first 100 matches — refine your search to narrow results
+                  </Text>
+                )}
               </View>
 
               <View style={styles.questionsList}>
-                {folderQuestions.map((q, idx) => {
+                {visibleFolderEntries.map(({ q, displayNum }) => {
                   const isSel = selectedQIds.has(String(q.id));
                   const isVerified = isQuestionChapterVerified(q);
                   const isDeletingThis = deletingQuestionId === String(q.id);
@@ -989,7 +1175,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                           <View style={[styles.qCheckbox, isSel && styles.qCheckboxActive]}>
                             {isSel && <Check size={11} color="#FFFFFF" strokeWidth={3} />}
                           </View>
-                          <Text style={styles.qIndexBadge}>#{idx + 1}</Text>
+                          <Text style={styles.qIndexBadge}>#{displayNum}</Text>
                           <View style={[styles.statusPill, isVerified ? styles.statusPillOk : styles.statusPillWarn]}>
                             <Text style={[styles.statusPillText, isVerified ? styles.statusPillOkText : styles.statusPillWarnText]}>
                               {isVerified ? '✓ Verified' : '⏳ Unverified'}
@@ -1003,9 +1189,9 @@ export const SyllabusFoldersTab: React.FC = () => {
                         <View style={styles.qRowActions}>
                           <TouchableOpacity
                             style={styles.btnEditQuestionCard}
-                            onPress={(e) => handleOpenEditFolderQuestion(e, q, idx + 1)}
+                            onPress={(e) => handleOpenEditFolderQuestion(e, q, displayNum)}
                             activeOpacity={0.75}
-                            accessibilityLabel={`Edit Folder Question #${idx + 1}`}
+                            accessibilityLabel={`Edit Folder Question #${displayNum}`}
                           >
                             <Pencil size={12} color="#1E40AF" />
                             <Text style={styles.btnEditQuestionCardText}>Edit</Text>
@@ -1020,7 +1206,7 @@ export const SyllabusFoldersTab: React.FC = () => {
                               onPress={(e) => handleDeleteFolderQuestion(e, q)}
                               disabled={isDeletingThis}
                               activeOpacity={0.75}
-                              accessibilityLabel={`Delete Folder Question #${idx + 1}`}
+                              accessibilityLabel={`Delete Folder Question #${displayNum}`}
                             >
                               {isDeletingThis ? (
                                 <ActivityIndicator size="small" color="#DC2626" />
@@ -1049,7 +1235,151 @@ export const SyllabusFoldersTab: React.FC = () => {
             </>
           )}
         </View>
-      ) : selectedSubject && activeSubjectDef ? (
+      ) : (
+        <>
+          {/* Global Search Bar on Drive View Root / Subject / Sthana levels */}
+          <View style={styles.rootSearchCard}>
+            <View style={styles.searchBarRow}>
+              <View style={styles.searchInputWrap}>
+                <Search size={15} color={THEME.colors.muted} />
+                <TextInput
+                  style={styles.searchInput}
+                  value={rootSearchInput}
+                  onChangeText={(txt) => {
+                    setRootSearchInput(txt);
+                    setRootSearchQuery(txt);
+                  }}
+                  onSubmitEditing={() => setRootSearchQuery(rootSearchInput)}
+                  placeholder={`Search all ${questions.length.toLocaleString()} questions across all subjects (#num, English/Hindi, options, ref)...`}
+                  placeholderTextColor={THEME.colors.muted}
+                  returnKeyType="search"
+                  accessibilityLabel="Search All Subjects Questions Input"
+                />
+              </View>
+
+              <TouchableOpacity
+                style={styles.btnSearchAction}
+                onPress={() => setRootSearchQuery(rootSearchInput)}
+                activeOpacity={0.8}
+                accessibilityLabel="Search All Subjects Questions"
+              >
+                <Search size={13} color="#FFFFFF" />
+                <Text style={styles.btnSearchActionText}>Search</Text>
+              </TouchableOpacity>
+
+              {rootSearchInput.length > 0 && (
+                <TouchableOpacity
+                  style={styles.btnClearSearchAction}
+                  onPress={() => {
+                    setRootSearchInput('');
+                    setRootSearchQuery('');
+                  }}
+                  activeOpacity={0.8}
+                  accessibilityLabel="Clear Global Folder Search"
+                >
+                  <X size={13} color="#475569" />
+                  <Text style={styles.btnClearSearchActionText}>Clear</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+
+            {rootSearchQuery.trim().length > 0 && (
+              <View style={styles.searchMetaRow}>
+                <View style={styles.searchCountBadge}>
+                  <Text style={styles.searchCountBadgeText}>
+                    Showing {rootSearchMatches.length.toLocaleString()}{' '}
+                    {rootSearchMatches.length === 1 ? 'match' : 'matches'} out of{' '}
+                    {questions.length.toLocaleString()} Qs across all subjects
+                  </Text>
+                </View>
+                {rootSearchMatches.length > 100 && (
+                  <Text style={styles.searchCapNote}>Showing first 100 matches</Text>
+                )}
+              </View>
+            )}
+          </View>
+
+          {rootSearchQuery.trim().length > 0 ? (
+            <View style={styles.folderViewCard}>
+              {rootSearchMatches.length === 0 ? (
+                <View style={styles.emptyFolderBox}>
+                  <Search size={32} color={THEME.colors.muted} />
+                  <Text style={styles.emptyFolderTitle}>
+                    No matching questions across all subjects for &quot;{rootSearchQuery.trim()}&quot;
+                  </Text>
+                  <Text style={styles.emptyFolderSub}>
+                    Try another keyword, Hindi term, option text, or click Clear to browse folders.
+                  </Text>
+                </View>
+              ) : (
+                <View style={styles.questionsList}>
+                  {rootSearchMatches.slice(0, 100).map(({ q, displayNum }) => {
+                    const isVerified = isQuestionChapterVerified(q);
+                    const isDeletingThis = deletingQuestionId === String(q.id);
+                    return (
+                      <View key={String(q.id)} style={styles.qRowCard}>
+                        <View style={styles.qRowTop}>
+                          <View style={styles.qRowBadges}>
+                            <Text style={styles.qIndexBadge}>#{displayNum}</Text>
+                            <View style={[styles.statusPill, isVerified ? styles.statusPillOk : styles.statusPillWarn]}>
+                              <Text style={[styles.statusPillText, isVerified ? styles.statusPillOkText : styles.statusPillWarnText]}>
+                                {isVerified ? '✓ Verified' : '⏳ Unverified'}
+                              </Text>
+                            </View>
+                            <Text style={styles.qMappingTag} numberOfLines={1}>
+                              {getQuestionRawMapping(q)}
+                            </Text>
+                          </View>
+
+                          <View style={styles.qRowActions}>
+                            <TouchableOpacity
+                              style={styles.btnEditQuestionCard}
+                              onPress={(e) => handleOpenEditFolderQuestion(e, q, displayNum)}
+                              activeOpacity={0.75}
+                              accessibilityLabel={`Edit Global Search Question #${displayNum}`}
+                            >
+                              <Pencil size={12} color="#1E40AF" />
+                              <Text style={styles.btnEditQuestionCardText}>Edit</Text>
+                            </TouchableOpacity>
+
+                            {!isEditor && (
+                              <TouchableOpacity
+                                style={[
+                                  styles.btnDeleteQuestionCard,
+                                  isDeletingThis && { opacity: 0.6 },
+                                ]}
+                                onPress={(e) => handleDeleteFolderQuestion(e, q)}
+                                disabled={isDeletingThis}
+                                activeOpacity={0.75}
+                                accessibilityLabel={`Delete Global Search Question #${displayNum}`}
+                              >
+                                {isDeletingThis ? (
+                                  <ActivityIndicator size="small" color="#DC2626" />
+                                ) : (
+                                  <>
+                                    <Trash2 size={12} color="#DC2626" />
+                                    <Text style={styles.btnDeleteQuestionCardText}>Delete</Text>
+                                  </>
+                                )}
+                              </TouchableOpacity>
+                            )}
+                          </View>
+                        </View>
+                        <Text style={styles.qStemText} numberOfLines={3}>
+                          {q.stem}
+                        </Text>
+                        {q.hi?.stem ? (
+                          <Text style={styles.qHindiStemText} numberOfLines={2}>
+                            {q.hi.stem}
+                          </Text>
+                        ) : null}
+                      </View>
+                    );
+                  })}
+                </View>
+              )}
+            </View>
+          ) : selectedSubject && activeSubjectDef ? (
         /* ============================================================== */
         /* LEVEL 2/3: INSIDE A SAMHITA OR BAMS SUBJECT FOLDER             */
         /* ============================================================== */
@@ -1359,6 +1689,8 @@ export const SyllabusFoldersTab: React.FC = () => {
             );
           })}
         </View>
+          )}
+        </>
       )}
 
       {/* ============================================================== */}
@@ -2542,5 +2874,151 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: THEME.colors.ink,
     marginBottom: 12,
+  },
+  stickySearchWrapper: {
+    ...(Platform.OS === 'web'
+      ? ({
+          position: 'sticky',
+          top: 0,
+          zIndex: 20,
+        } as any)
+      : {}),
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 10,
+    padding: 10,
+    gap: 8,
+    width: '100%',
+  },
+  rootSearchCard: {
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: THEME.colors.line,
+    borderRadius: 12,
+    padding: 12,
+    gap: 8,
+    width: '100%',
+  },
+  searchBarRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+    width: '100%',
+  },
+  searchInputWrap: {
+    flex: 1,
+    minWidth: 190,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    height: 40,
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 13,
+    color: THEME.colors.ink,
+    height: '100%',
+    minWidth: 0,
+  },
+  btnSearchAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: THEME.colors.brand,
+    paddingHorizontal: 14,
+    height: 40,
+    borderRadius: 8,
+  },
+  btnSearchActionText: {
+    color: '#FFFFFF',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  btnClearSearchAction: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#F1F5F9',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    paddingHorizontal: 11,
+    height: 40,
+    borderRadius: 8,
+  },
+  btnClearSearchActionText: {
+    color: '#475569',
+    fontSize: 12.5,
+    fontWeight: '700',
+  },
+  searchMetaRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    width: '100%',
+  },
+  searchScopeGroup: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+  },
+  scopePill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    backgroundColor: '#F8FAFC',
+  },
+  scopePillActive: {
+    backgroundColor: '#ECFDF5',
+    borderColor: '#6EE7B7',
+  },
+  scopePillActiveGlobal: {
+    backgroundColor: '#EFF6FF',
+    borderColor: '#93C5FD',
+  },
+  scopePillText: {
+    fontSize: 11.5,
+    fontWeight: '600',
+    color: '#64748B',
+  },
+  scopePillTextActive: {
+    color: '#065F46',
+    fontWeight: '700',
+  },
+  scopePillTextActiveGlobal: {
+    color: '#1D4ED8',
+    fontWeight: '700',
+  },
+  searchCountBadge: {
+    backgroundColor: '#FEF3C7',
+    borderWidth: 1,
+    borderColor: '#FDE68A',
+    paddingHorizontal: 9,
+    paddingVertical: 4,
+    borderRadius: 6,
+  },
+  searchCountBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#92400E',
+  },
+  searchCapNote: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '600',
   },
 });
