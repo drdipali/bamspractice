@@ -7,7 +7,6 @@ import { ALL_CHAPTERS, RAW_TREE } from '../constants/syllabusData';
 import { findTaxonomySubject } from '../data/syllabusTaxonomy';
 import {
   normalizeQuestionStem,
-  fetchGoogleSheetCsv,
   parseSpreadsheetBuffer,
 } from '../utils/spreadsheetHelper';
 import {
@@ -46,8 +45,6 @@ const MOCK_BLUEPRINT_STORAGE_KEY = 'bams_mock_blueprint_v1';
 const STUDENT_PROGRESS_STORAGE_KEY = 'bams_student_progress_logs_v1';
 const SYLLABUS_TOPICS_STORAGE_KEY = 'bams_syllabus_topics_v1';
 const STUDENT_FEEDBACK_STORAGE_KEY = 'bams_student_feedback_v1';
-const FALLBACK_DEFAULT_SHEET_URL =
-  'https://docs.google.com/spreadsheets/d/1-3E3lVtbN-rAQ69FRb8xric5KsV48TPVbctyxahSu5s/edit?usp=sharing';
 
 function createFreshSupabaseClient() {
   return createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
@@ -839,7 +836,7 @@ class BackendService {
     this.lastCloudSyncError = null;
 
     try {
-      // If remote Supabase is configured, pull fresh questions with zero-cache headers across all pages
+      // Student Mode sync: only fetch live questions from Supabase (never auto-fetch Google Sheet / Drive)
       if (isRemoteSupabaseConfigured()) {
         const client = createFreshSupabaseClient();
         const PAGE_SIZE = 1000;
@@ -875,30 +872,13 @@ class BackendService {
         }
       }
 
-      console.log('[CloudSync] Syncing questions from Cloud Google Sheet...');
-      const csvText = await fetchGoogleSheetCsv(FALLBACK_DEFAULT_SHEET_URL);
-      if (!csvText || csvText.length < 100) {
-        throw new Error('Received empty or invalid data from Cloud DB.');
+      if (this.questions.length === 0) {
+        await this.loadBundledQuestions();
       }
-
-      const parsed = parseSpreadsheetBuffer(csvText, { fileName: 'BAMS Cloud Bank' });
-      if (parsed.validQuestions.length === 0) {
-        throw new Error('No valid questions parsed from Cloud DB.');
-      }
-
-      // Mark all imported questions as chapter verified
-      const incoming: Omit<Question, 'id'>[] = parsed.validQuestions.map((q) => ({
-        ...q,
-        is_chapter_verified: true,
-        isChapterVerified: true,
-      }));
-
-      await this.syncGoogleSheetQuestions(incoming, 'overwrite');
       this.lastCloudSyncError = null;
-      console.log(`[CloudSync] Successfully loaded ${this.questions.length} questions from Cloud DB!`);
       return { count: this.questions.length };
     } catch (err: any) {
-      const msg = err?.message || 'Failed to sync questions from Cloud DB. Please check your internet connection.';
+      const msg = err?.message || 'Failed to sync questions from Supabase.';
       console.warn('[CloudSync Error]:', msg);
       this.lastCloudSyncError = msg;
       return { count: this.questions.length, error: msg };
@@ -2397,9 +2377,6 @@ class BackendService {
       if (this.questions.length === 0) {
         await this.loadBundledQuestions();
       }
-      if (this.questions.length === 0) {
-        await this.syncFromCloud(false).catch(() => {});
-      }
 
       if (this.questions.length > 0) {
         const tagSet = new Set(exactTags.map((t) => t.toLowerCase().trim()));
@@ -2518,10 +2495,10 @@ class BackendService {
     if (pool.length < count) {
       if (isRemoteSupabaseConfigured()) {
         try {
-          const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+          const client = createFreshSupabaseClient();
           const { data, error } = await client
             .from('questions')
-            .select('*')
+            .select('*', { count: 'exact' })
             .limit(count * 2);
           if (!error && data && data.length > 0) {
             const valid = data.filter((q: Question) => isValidQuestion(q) && !isSeed(q));
@@ -2534,7 +2511,9 @@ class BackendService {
         }
       }
 
-      await this.syncFromCloud(true).catch(() => {});
+      if (this.questions.length === 0) {
+        await this.loadBundledQuestions().catch(() => {});
+      }
       pool = this.questions.filter((q) => isValidQuestion(q) && !isSeed(q));
     }
 
@@ -3416,15 +3395,15 @@ class BackendService {
 
     let allValid = this.questions.filter((q) => isValidQuestion(q) && !isSeed(q));
 
-    // If local memory has fewer than 120 live questions, fetch directly from Cloud DB
+    // If local memory has fewer than 120 live questions, fetch directly from Supabase (no Google Sheet sync)
     if (allValid.length < 120) {
       if (isRemoteSupabaseConfigured()) {
         try {
           console.log('[MockTest] Querying Supabase Cloud DB for live questions...');
-          const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+          const client = createFreshSupabaseClient();
           const { data, error } = await client
             .from('questions')
-            .select('*')
+            .select('*', { count: 'exact' })
             .limit(500);
           if (!error && data && data.length > 0) {
             const validRemote = data.filter((q: Question) => isValidQuestion(q) && !isSeed(q));
@@ -3442,15 +3421,6 @@ class BackendService {
 
       if (allValid.length < 120) {
         await this.loadBundledQuestions();
-        allValid = this.questions.filter((q) => isValidQuestion(q) && !isSeed(q));
-      }
-
-      if (allValid.length < 120) {
-        console.log('[MockTest] Fetching live 6,952+ question bank from Google Cloud Sheet...');
-        const syncRes = await this.syncFromCloud(true);
-        if (syncRes.error && allValid.length === 0) {
-          throw new Error(syncRes.error);
-        }
         allValid = this.questions.filter((q) => isValidQuestion(q) && !isSeed(q));
       }
     }

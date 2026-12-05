@@ -77,9 +77,11 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     }));
     expect(overflow.scrollWidth).toBeLessThanOrEqual(overflow.innerWidth);
 
-    // Assert "Uncategorized" does not appear anywhere in the chapter list
+    // Assert "Uncategorized" and legacy Google Sheet sync notices never appear to students
     await expect(page.getByText(/uncategorized/i)).toHaveCount(0);
     await expect(page.getByText(/needs review/i)).toHaveCount(0);
+    await expect(page.getByText(/Cloud Question Sync Notice/i)).toHaveCount(0);
+    await expect(page.getByText(/Anyone with the link can view/i)).toHaveCount(0);
   });
 
   test('Test 2 — Chapter Practice & Generate Test (Bilingual)', async ({ page }) => {
