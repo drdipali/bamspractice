@@ -137,7 +137,13 @@ export const SyllabusFoldersTab: React.FC = () => {
   };
 
   const loadFolderData = async () => {
-    setLoading(true);
+    const cached = await backend.getCachedAdminQuestions().catch(() => []);
+    if (cached.length > 0) {
+      setQuestions(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setErrorBanner(null);
     try {
       const [allQs, topics] = await Promise.all([

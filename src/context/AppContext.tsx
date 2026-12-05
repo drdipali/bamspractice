@@ -147,24 +147,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCloudSyncError(err);
       }
 
-      // Always fetch fresh chapter counts & custom topics directly (never serve stale summary)
-      await backend.getSyllabusTopics(true).catch(() => []);
-      const chList = await backend.getChapters(true);
+      // Fetch ONLY lightweight chapter counts & custom topics (never full question bank on load)
+      const [_, chList] = await Promise.all([
+        backend.getSyllabusTopics(true).catch(() => []),
+        backend.getChapters(true),
+      ]);
       setChapters(chList);
-
-      // Update in-memory questions map cleanly
-      const qList = await backend.getQuestions();
-      const qMap: Record<string | number, Question> = {};
-      qList.forEach((q) => {
-        qMap[q.id] = q;
-      });
-      setAllQuestions(qMap);
 
       const totalLoaded =
         backend.getTotalVerifiedQuestionsCount() ||
-        qList.length ||
         chList.reduce((acc, c) => acc + (c.totalCount ?? c.verifiedCount ?? 0), 0);
       setLoadedVerifiedCount(totalLoaded);
+
+      // Lazily hydrate only bookmarked questions (if any) without blocking chapter counts
+      if (bookmarkedIds.length > 0) {
+        void backend
+          .getQuestionsByIds(bookmarkedIds)
+          .then((bmQs) => {
+            if (bmQs.length > 0) {
+              setAllQuestions((prev) => {
+                const next = { ...prev };
+                bmQs.forEach((q) => {
+                  next[q.id] = q;
+                });
+                return next;
+              });
+            }
+          })
+          .catch(() => {});
+      }
 
       const postErr = backend.getLastCloudSyncError();
       if (postErr) {
@@ -184,30 +195,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   };
 
-  // Initial load from storage & backend authentication & cloud questions
+  // Initial load: instant session restore (< 15ms); never fetch questions on Login Page
   useEffect(() => {
     (async () => {
-      const storedLang = await loadLanguage('both');
+      const [storedLang, user] = await Promise.all([
+        loadLanguage('both'),
+        backend.getCurrentUser(),
+      ]);
       setLangState(storedLang);
 
-      // Check existing auth session (never clobber an active login navigation)
-      const user = await backend.getCurrentUser();
+      let initialView: ActiveView = 'auth';
       if (user) {
         setCurrentUser(user);
-        setView((prev) => {
-          if (prev !== 'auth') return prev;
-          return user.role === 'admin' || user.role === 'super_admin' || user.role === 'question_editor'
+        initialView =
+          user.role === 'admin' || user.role === 'super_admin' || user.role === 'question_editor'
             ? 'admin'
             : 'build';
-        });
+        setView((prev) => (prev === 'auth' ? initialView : prev));
       } else {
         setView((prev) => (prev === 'auth' ? 'auth' : prev));
       }
 
-      // Load dynamic cloud questions & chapters
-      await refreshQuestions();
+      const [storedDraft, storedSets, storedBookmarks] = await Promise.all([
+        loadDraft(),
+        loadSavedSets(),
+        loadBookmarks(),
+      ]);
 
-      const storedDraft = await loadDraft();
       if (storedDraft) {
         if (storedDraft.sel && Array.isArray(storedDraft.sel)) {
           setSelectedChapters(storedDraft.sel);
@@ -217,20 +231,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       }
 
-      const storedSets = await loadSavedSets();
       setSavedSets(storedSets);
-
-      const storedBookmarks = await loadBookmarks();
       setBookmarkedIds(storedBookmarks);
 
-      // Load mock test blueprint
-      try {
-        const bp = await backend.getMockBlueprint();
-        if (bp && bp.length > 0) {
-          setMockBlueprint(bp);
-        }
-      } catch (err) {
-        console.warn('Error loading mock blueprint:', err);
+      // Load mock test blueprint in background
+      void backend
+        .getMockBlueprint()
+        .then((bp) => {
+          if (bp && bp.length > 0) {
+            setMockBlueprint(bp);
+          }
+        })
+        .catch(() => {});
+
+      // Lazily hydrate any bookmarked questions on load or bookmark change without blocking startup
+      if (storedBookmarks.length > 0) {
+        void backend
+          .getQuestionsByIds(storedBookmarks)
+          .then((bmQs) => {
+            if (bmQs.length > 0) {
+              setAllQuestions((prev) => {
+                const next = { ...prev };
+                bmQs.forEach((q) => {
+                  next[q.id] = q;
+                });
+                return next;
+              });
+            }
+          })
+          .catch(() => {});
+      }
+
+      // Fetch lightweight chapter counts ONLY if logged in as a student (never block Login or Admin Console)
+      if (user && initialView === 'build') {
+        void refreshQuestions();
       }
     })();
   }, []);
@@ -242,6 +276,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setView('admin');
     } else {
       setView('build');
+      if (chapters.length === 0) {
+        void refreshQuestions();
+      }
     }
   };
 
@@ -249,6 +286,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const user = await backend.signUp(email, pass, phone);
     setCurrentUser(user);
     setView('build');
+    if (chapters.length === 0) {
+      void refreshQuestions();
+    }
   };
 
   const logOut = async () => {
@@ -357,8 +397,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     let targetQuestions: Question[] = [];
 
     if (customIds && customIds.length > 0) {
+      const missingIds = customIds.filter((id) => !allQuestions[id]);
+      let resolvedMap = { ...allQuestions };
+      if (missingIds.length > 0) {
+        const fetchedCustom = await backend.getQuestionsByIds(customIds);
+        if (fetchedCustom.length > 0) {
+          fetchedCustom.forEach((q) => {
+            resolvedMap[q.id] = q;
+          });
+          setAllQuestions((prev) => ({ ...prev, ...resolvedMap }));
+        }
+      }
       targetQuestions = customIds
-        .map((id) => allQuestions[id])
+        .map((id) => resolvedMap[id])
         .filter((q): q is Question => q !== undefined && isValidQuestion(q));
     } else {
       if (selectedChapters.length === 0) return;

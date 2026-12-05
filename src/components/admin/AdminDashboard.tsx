@@ -312,11 +312,11 @@ export const AdminDashboard: React.FC = () => {
 
           <TouchableOpacity
             style={styles.backBtn}
-            onPress={async () => {
-              if (refreshQuestions) {
-                await refreshQuestions(false, true);
-              }
+            onPress={() => {
               setView('build');
+              if (refreshQuestions) {
+                void refreshQuestions(false, true);
+              }
             }}
             activeOpacity={0.7}
           >

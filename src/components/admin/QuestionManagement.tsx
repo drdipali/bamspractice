@@ -230,11 +230,19 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   };
 
   const loadCloudQuestions = async () => {
-    setLoading(true);
+    const cached = await backend.getCachedAdminQuestions().catch(() => []);
+    if (cached.length > 0) {
+      setQuestions(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     try {
-      const data = await backend.getQuestions(true);
+      const [data, editedList] = await Promise.all([
+        backend.getQuestions(true),
+        backend.getEditedQuestionIds(),
+      ]);
       setQuestions(data);
-      const editedList = await backend.getEditedQuestionIds();
       setEditedIds(new Set(editedList));
     } catch (e) {
       console.warn('Failed to load questions:', e);
