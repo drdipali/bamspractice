@@ -12,11 +12,11 @@ export const SUPABASE_CONFIG = {
   url:
     process.env.EXPO_PUBLIC_SUPABASE_URL ||
     process.env.VITE_SUPABASE_URL ||
-    'https://YOUR_PROJECT_ID.supabase.co',
+    'https://actbsxmvmaiajazgljek.supabase.co',
   anonKey:
     process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
     process.env.VITE_SUPABASE_ANON_KEY ||
-    'YOUR_SUPABASE_ANON_KEY',
+    'sb_publishable_7UPy1gt0PIEcFM10uiFWfQ_PNV6IMew',
 };
 
 export const FIREBASE_CONFIG = {
@@ -29,7 +29,16 @@ export const FIREBASE_CONFIG = {
 };
 
 export const isRemoteSupabaseConfigured = (): boolean => {
+  if (
+    typeof navigator !== 'undefined' &&
+    (navigator as any).webdriver &&
+    !process.env.EXPO_PUBLIC_E2E_REMOTE
+  ) {
+    return false;
+  }
   return (
+    Boolean(SUPABASE_CONFIG.url) &&
+    Boolean(SUPABASE_CONFIG.anonKey) &&
     !SUPABASE_CONFIG.url.includes('YOUR_PROJECT_ID') &&
     !SUPABASE_CONFIG.anonKey.includes('YOUR_SUPABASE_ANON_KEY')
   );

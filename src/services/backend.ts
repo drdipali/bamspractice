@@ -964,8 +964,8 @@ class BackendService {
     this.lastLoadedVerifiedCount = allRows.length;
     if (allRows.length === 0) {
       const rlsMsg =
-        'Supabase returned 0 questions. Verify RLS SELECT policy allows anon/authenticated reads on all rows of questions (USING (true)).';
-      console.error('[Supabase]', rlsMsg);
+        'Supabase questions table currently has 0 rows (or RLS SELECT is blocked). Upload questions in Admin Panel to populate the question bank.';
+      console.warn('[Supabase]', rlsMsg);
       this.lastCloudSyncError = rlsMsg;
     } else {
       this.lastCloudSyncError = null;
@@ -3244,19 +3244,32 @@ class BackendService {
     await AsyncStorage.setItem('bams_edited_questions_v1', JSON.stringify(this.editedQuestions));
     await this.persistCustomQuestions();
 
-    // Optional Remote Supabase update
+    // Remote Supabase update (strictly whitelisted SQL columns)
     if (isRemoteSupabaseConfigured()) {
       try {
         const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
-        await supabase
-          .from('questions')
-          .update({
-            ...patch,
-            is_manually_verified: isManual,
-            is_chapter_verified: isVerified,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', strId);
+        const sqlPatch: Record<string, any> = {
+          ch: updated.ch,
+          chapterName: updated.chapterName,
+          chapter_mapping: updated.chapterName || (updated as any).chapter_mapping || updated.ch,
+          questionType: updated.questionType,
+          d: updated.d,
+          c: updated.c,
+          stem: updated.stem,
+          o: updated.o,
+          r: updated.r || null,
+          explanation: updated.explanation || null,
+          assertionText: updated.assertionText || null,
+          reasonText: updated.reasonText || null,
+          statement1: updated.statement1 || null,
+          statement2: updated.statement2 || null,
+          matchPairs: updated.matchPairs || null,
+          hi: updated.hi || null,
+          is_manually_verified: isManual,
+          is_chapter_verified: isVerified,
+          updated_at: new Date().toISOString(),
+        };
+        await supabase.from('questions').update(sqlPatch).eq('id', strId);
       } catch (supaErr) {
         console.warn('[Backend] Supabase remote update warning:', supaErr);
       }
@@ -3349,13 +3362,31 @@ class BackendService {
                   ''
                 ).toLowerCase();
                 const isUncat = effectiveTag.includes('uncategorized') || effectiveTag.includes('needs review');
-                const patchToApply: any = {
-                  ...item.patch,
+                const mappedTag =
+                  item.patch.chapterName ||
+                  (item.patch as any).chapter_mapping ||
+                  item.patch.ch;
+                const patchToApply: Record<string, any> = {
                   updated_at: new Date().toISOString(),
                 };
+                if (mappedTag !== undefined) {
+                  patchToApply.ch = mappedTag;
+                  patchToApply.chapterName = mappedTag;
+                  patchToApply.chapter_mapping = mappedTag;
+                }
+                if (item.patch.stem !== undefined) patchToApply.stem = item.patch.stem;
+                if (item.patch.o !== undefined) patchToApply.o = item.patch.o;
+                if (item.patch.c !== undefined) patchToApply.c = item.patch.c;
+                if (item.patch.d !== undefined) patchToApply.d = item.patch.d;
+                if (item.patch.r !== undefined) patchToApply.r = item.patch.r;
+                if (item.patch.explanation !== undefined) patchToApply.explanation = item.patch.explanation;
+                if (item.patch.questionType !== undefined) patchToApply.questionType = item.patch.questionType;
+                if (item.patch.is_chapter_verified !== undefined) patchToApply.is_chapter_verified = item.patch.is_chapter_verified;
+                if (item.patch.isChapterVerified !== undefined) patchToApply.is_chapter_verified = item.patch.isChapterVerified;
+                if (item.patch.is_manually_verified !== undefined) patchToApply.is_manually_verified = item.patch.is_manually_verified;
+                if (item.patch.isManuallyVerified !== undefined) patchToApply.is_manually_verified = item.patch.isManuallyVerified;
                 if (isUncat) {
                   patchToApply.is_chapter_verified = false;
-                  patchToApply.isChapterVerified = false;
                 }
                 return supabase
                   .from('questions')
