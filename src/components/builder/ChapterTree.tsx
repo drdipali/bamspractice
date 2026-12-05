@@ -254,11 +254,12 @@ export const ChapterTree: React.FC = () => {
                         {/* Level 2: Sthanas & Custom Topics */}
                         {isExpanded && (() => {
                           const canonicalSthanaNames = samhita.sthanas.map((st) => st[0]);
+                          const canonicalLowerSet = new Set(canonicalSthanaNames.map((n) => n.toLowerCase()));
                           const dynamicSthanas = Array.from(
                             new Set(
                               samhitaChapters
                                 .map((c) => c.sth)
-                                .filter((sthName) => !canonicalSthanaNames.includes(sthName))
+                                .filter((sthName) => !canonicalLowerSet.has(sthName.toLowerCase()))
                             )
                           );
                           const allSectionNames = [...canonicalSthanaNames, ...dynamicSthanas];
@@ -266,18 +267,19 @@ export const ChapterTree: React.FC = () => {
                           return allSectionNames.map((sectionName, ti) => {
                             const sthanaKey = `${si}-${ti}`;
                             const lookupKey = `${samhita.name}:::${sectionName}`;
-                            const isDynamicTopicSection = !canonicalSthanaNames.includes(sectionName);
+                            const isDynamicTopicSection = !canonicalLowerSet.has(sectionName.toLowerCase());
                             const sthanaChapters = (
                               chaptersBySamhitaAndSthana[lookupKey] || []
                             ).filter((c) => matchesSearch(c, searchTerms));
 
                             if (sthanaChapters.length === 0) return null;
 
-                            // 2-Level Custom Topic Row (e.g. "Rachana Sharir (Anatomy) > Osteology")
+                            // 2-Level Custom Topic Row (e.g. "Rachana Sharir (Anatomy) > Osteology" or "GK (General Knowledge) > Topic 1")
                             const isSingleTwoLevelTopic =
                               isDynamicTopicSection &&
                               sthanaChapters.length === 1 &&
-                              sthanaChapters[0].sth === sthanaChapters[0].name;
+                              sthanaChapters[0].sth.trim().toLowerCase() ===
+                                sthanaChapters[0].name.trim().toLowerCase();
 
                             if (isSingleTwoLevelTopic) {
                               const topicCh = sthanaChapters[0];

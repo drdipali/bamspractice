@@ -147,14 +147,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setCloudSyncError(err);
       }
 
-      // Always fetch fresh lightweight chapter counts & custom topics (never serve stale summary)
+      // Always fetch fresh chapter counts & custom topics directly (never serve stale summary)
       await backend.getSyllabusTopics(true).catch(() => []);
       const chList = await backend.getChapters(true);
       setChapters(chList);
-      const totalLoaded =
-        backend.getTotalVerifiedQuestionsCount() ||
-        chList.reduce((acc, c) => acc + (c.totalCount ?? c.verifiedCount ?? 0), 0);
-      setLoadedVerifiedCount(totalLoaded);
 
       // Update in-memory questions map cleanly
       const qList = await backend.getQuestions();
@@ -163,6 +159,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         qMap[q.id] = q;
       });
       setAllQuestions(qMap);
+
+      const totalLoaded =
+        backend.getTotalVerifiedQuestionsCount() ||
+        qList.length ||
+        chList.reduce((acc, c) => acc + (c.totalCount ?? c.verifiedCount ?? 0), 0);
+      setLoadedVerifiedCount(totalLoaded);
 
       const postErr = backend.getLastCloudSyncError();
       if (postErr) {
@@ -188,13 +190,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const storedLang = await loadLanguage('both');
       setLangState(storedLang);
 
-      // Check existing auth session
+      // Check existing auth session (never clobber an active login navigation)
       const user = await backend.getCurrentUser();
       if (user) {
         setCurrentUser(user);
-        setView('build');
+        setView((prev) => {
+          if (prev !== 'auth') return prev;
+          return user.role === 'admin' || user.role === 'super_admin' || user.role === 'question_editor'
+            ? 'admin'
+            : 'build';
+        });
       } else {
-        setView('auth');
+        setView((prev) => (prev === 'auth' ? 'auth' : prev));
       }
 
       // Load dynamic cloud questions & chapters
@@ -356,10 +363,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else {
       if (selectedChapters.length === 0) return;
 
-      // Resolve selected chapters to exact canonical Cloud DB chapter_mapping strings
-      const exactTags = selectedChapters
-        .map((id) => resolveExactChapterMapping(id, chapters))
-        .filter((t): t is string => Boolean(t) && !t.includes('...') && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'));
+      // Resolve selected chapters to exact canonical Cloud DB chapter_mapping strings (+ sourceMappings aliases)
+      const exactTags = Array.from(
+        new Set(
+          selectedChapters
+            .flatMap((id) => {
+              const chObj = chapters.find(
+                (c) => c.id === id || c.name === id || String(c.id) === String(id)
+              );
+              const canonical = resolveExactChapterMapping(id, chapters);
+              return [canonical, ...(chObj?.sourceMappings || [])];
+            })
+            .filter(
+              (t): t is string =>
+                Boolean(t) &&
+                !t.includes('...') &&
+                !t.toLowerCase().includes('uncategorized') &&
+                !t.toLowerCase().includes('needs review')
+            )
+        )
+      );
 
       // Query database dynamically for all valid questions matching selected chapters
       const matchingQuestions = await backend.getQuestionsByChapters(

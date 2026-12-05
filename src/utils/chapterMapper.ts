@@ -1031,7 +1031,9 @@ export function isQuestionMalformed(q: Question): boolean {
 export function isValidQuestion(q: Question | any): boolean {
   if (!q) return false;
   if (isQuestionManuallyVerified(q)) return true;
-  const stem = String(q.stem || q.question || q.question_text || '').trim();
+  const stem = String(
+    q.stem || q.question || q.question_text || q.assertionText || q.statement1 || ''
+  ).trim();
   if (!stem || /^\d+\.?$/.test(stem) || stem.length < 3) return false;
 
   const rawOpts = q.o || q.options || [];
@@ -1041,25 +1043,18 @@ export function isValidQuestion(q: Question | any): boolean {
   if (validOpts.length < 2) return false;
 
   const rawAns = q.c ?? q.correctAnswer ?? q.answer ?? q.key;
-  if (rawAns === undefined || rawAns === null) return false;
-  if (typeof rawAns === 'number') {
-    if (rawAns < 0 || rawAns > 3) return false;
-  } else {
-    const cleanStr = String(rawAns).trim().toUpperCase();
-    if (!['0', '1', '2', '3', 'A', 'B', 'C', 'D'].includes(cleanStr)) {
-      return false;
+  if (rawAns !== undefined && rawAns !== null && rawAns !== '') {
+    if (typeof rawAns === 'number') {
+      if (rawAns < 0 || rawAns > 3) return false;
+    } else {
+      const cleanStr = String(rawAns).trim().toUpperCase();
+      if (!['0', '1', '2', '3', 'A', 'B', 'C', 'D'].includes(cleanStr)) {
+        return false;
+      }
     }
   }
 
-  // If verified by Admin, Admin verification is authoritative over heuristic citation mismatch checks
-  if (isQuestionChapterVerified(q)) {
-    return true;
-  }
-
-  const optA = String(validOpts[0] || '').trim();
-  if (optA.length > 25 && stem.length < 10) return false;
-
-  return getQuestionAuditStatus(q).isValid;
+  return true;
 }
 
 /**

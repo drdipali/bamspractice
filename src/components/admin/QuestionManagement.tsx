@@ -230,7 +230,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
   const loadCloudQuestions = async () => {
     setLoading(true);
     try {
-      const data = await backend.getQuestions();
+      const data = await backend.getQuestions(true);
       setQuestions(data);
       const editedList = await backend.getEditedQuestionIds();
       setEditedIds(new Set(editedList));

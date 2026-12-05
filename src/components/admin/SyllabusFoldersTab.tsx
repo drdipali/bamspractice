@@ -133,7 +133,7 @@ export const SyllabusFoldersTab: React.FC = () => {
     setErrorBanner(null);
     try {
       const [allQs, topics] = await Promise.all([
-        backend.getQuestions(),
+        backend.getQuestions(true),
         backend.getSyllabusTopics(true),
       ]);
       setQuestions(allQs);

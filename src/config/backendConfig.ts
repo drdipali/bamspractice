@@ -9,8 +9,14 @@
 export const BACKEND_PROVIDER: 'supabase' | 'firebase' | 'cloud_sync' = 'cloud_sync';
 
 export const SUPABASE_CONFIG = {
-  url: process.env.EXPO_PUBLIC_SUPABASE_URL || 'https://YOUR_PROJECT_ID.supabase.co',
-  anonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || 'YOUR_SUPABASE_ANON_KEY',
+  url:
+    process.env.EXPO_PUBLIC_SUPABASE_URL ||
+    process.env.VITE_SUPABASE_URL ||
+    'https://YOUR_PROJECT_ID.supabase.co',
+  anonKey:
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    'YOUR_SUPABASE_ANON_KEY',
 };
 
 export const FIREBASE_CONFIG = {

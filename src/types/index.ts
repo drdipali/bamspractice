@@ -76,6 +76,7 @@ export interface Chapter {
   si?: number;        // Samhita index
   key: string;        // Unique section key e.g. "0-0"
   exactMapping?: string; // Exact Cloud DB chapter_mapping string (e.g. "Rachana Sharir (Anatomy) > Osteology")
+  sourceMappings?: string[]; // All raw chapter_mapping aliases merged into this chapter
   qs: Question[];     // Questions for this chapter (loaded on demand)
   verifiedCount?: number; // Lightweight verified question count
   totalCount?: number;    // Lightweight total question count
