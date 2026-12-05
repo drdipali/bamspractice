@@ -428,8 +428,8 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
         ...q,
         ch: targetTag,
         chapterName: targetTag,
-        is_chapter_verified: isEditor ? false : uploadMarkVerified,
-        isChapterVerified: isEditor ? false : uploadMarkVerified,
+        is_chapter_verified: uploadMarkVerified,
+        isChapterVerified: uploadMarkVerified,
         created_by: isEditor ? (currentUser?.name || currentUser?.username || 'Editor') : undefined,
         createdBy: isEditor ? (currentUser?.name || currentUser?.username || 'Editor') : undefined,
       }));
@@ -1953,6 +1953,7 @@ export const QuestionManagement: React.FC<QuestionManagementProps> = ({ onOpenAI
             ? `${selectedSubjectFilter} > ${selectedSthanaFilter} > ${selectedChapterFilter}`
             : undefined
         }
+        defaultVerified={true}
         onClose={() => {
           setIsAddFormOpen(false);
           setEditingQuestion(null);

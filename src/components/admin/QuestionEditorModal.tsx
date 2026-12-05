@@ -159,7 +159,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
   editingQuestion,
   questionNumber,
   defaultChapterMapping,
-  defaultVerified = false,
+  defaultVerified = true,
   onClose,
   onSaved,
   onOpenAISettings,
@@ -341,7 +341,7 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         { left: 'D. Item 4', right: 'IV. Value 4' },
       ]);
       const isUncat = isUncategorizedQuestion({ chapterName: initialTag });
-      setIsChapterVerifiedField(!isEditor && !isUncat && Boolean(defaultVerified));
+      setIsChapterVerifiedField(!isUncat && Boolean(defaultVerified));
 
       const parsed = parseDropdownValuesFromTag(initialTag);
       setEditDropdownSamhita(parsed.samhita);
@@ -800,13 +800,17 @@ export const QuestionEditorModal: React.FC<QuestionEditorModalProps> = ({
         statement2: qType === 'statement_type' ? finalS2 || undefined : undefined,
         matchPairs: qType === 'match_the_pair' ? matchPairs : undefined,
         is_chapter_verified:
-          isEditor || isUncategorizedQuestion({ chapterName: effectiveChapterName })
+          isUncategorizedQuestion({ chapterName: effectiveChapterName })
             ? false
-            : isChapterVerifiedField,
+            : editingQuestion
+            ? isChapterVerifiedField
+            : true,
         isChapterVerified:
-          isEditor || isUncategorizedQuestion({ chapterName: effectiveChapterName })
+          isUncategorizedQuestion({ chapterName: effectiveChapterName })
             ? false
-            : isChapterVerifiedField,
+            : editingQuestion
+            ? isChapterVerifiedField
+            : true,
         is_manually_verified: true,
         isManuallyVerified: true,
         manually_edited: true,

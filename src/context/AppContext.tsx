@@ -151,10 +151,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await backend.getSyllabusTopics(true).catch(() => []);
       const chList = await backend.getChapters(true);
       setChapters(chList);
-      const verifiedTotal =
+      const totalLoaded =
         backend.getTotalVerifiedQuestionsCount() ||
-        chList.reduce((acc, c) => acc + (c.verifiedCount || 0), 0);
-      setLoadedVerifiedCount(verifiedTotal);
+        chList.reduce((acc, c) => acc + (c.totalCount ?? c.verifiedCount ?? 0), 0);
+      setLoadedVerifiedCount(totalLoaded);
 
       // Update in-memory questions map cleanly
       const qList = await backend.getQuestions();
@@ -168,7 +168,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (postErr) {
         setCloudSyncError(postErr);
       } else if (showLiveBanner) {
-        const msg = '✓ Live Sync Complete: Successfully updated and verified latest questions!';
+        const msg = '✓ Live Sync Complete: Successfully updated latest questions!';
         setLastSyncNotice(msg);
         setTimeout(() => {
           setLastSyncNotice((prev) => (prev === msg ? null : prev));
@@ -348,17 +348,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Dynamic Quiz Generation from Cloud Database
   const startQuiz = async (customIds?: (string | number)[], forcedMode?: QuizMode) => {
     let targetQuestions: Question[] = [];
-    const verifiedOnly = practiceMode === 'chapter_verified';
 
     if (customIds && customIds.length > 0) {
       targetQuestions = customIds
         .map((id) => allQuestions[id])
-        .filter(
-          (q): q is Question =>
-            q !== undefined &&
-            isValidQuestion(q) &&
-            (!verifiedOnly || isQuestionChapterVerified(q))
-        );
+        .filter((q): q is Question => q !== undefined && isValidQuestion(q));
     } else {
       if (selectedChapters.length === 0) return;
 
@@ -367,11 +361,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         .map((id) => resolveExactChapterMapping(id, chapters))
         .filter((t): t is string => Boolean(t) && !t.includes('...') && !t.toLowerCase().includes('uncategorized') && !t.toLowerCase().includes('needs review'));
 
-      // Query database dynamically for questions matching selected chapters
-      // In chapter_verified mode, strictly fetch verified + valid questions only
+      // Query database dynamically for all valid questions matching selected chapters
       const matchingQuestions = await backend.getQuestionsByChapters(
         exactTags.length > 0 ? Array.from(new Set([...exactTags, ...selectedChapters])) : selectedChapters,
-        verifiedOnly
+        false
       );
 
       // Merge on-demand fetched questions into allQuestions state
@@ -396,21 +389,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (targetQuestions.length === 0) {
-      // Calculate verified question sum from metadata
+      // Calculate available question sum from metadata
       const metadataSum = selectedChapters.reduce<number>((acc, id) => {
         const ch = chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id));
-        const count = verifiedOnly ? (ch?.verifiedCount ?? 0) : (ch?.totalCount ?? ch?.verifiedCount ?? 0);
+        const count = ch?.totalCount ?? ch?.verifiedCount ?? 0;
         return acc + (Number(count) || 0);
       }, 0);
 
       if (metadataSum > 0) {
-        const msg = 'Unable to load verified questions from Cloud DB. Please check your internet connection and try again.';
+        const msg = 'Unable to load questions from Cloud DB. Please check your internet connection and try again.';
         setStatusMessage(msg);
         throw new Error(msg);
       } else {
-        const msg = verifiedOnly
-          ? 'No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")'
-          : 'No valid questions available for the selected chapters.';
+        const msg = 'No questions available for the selected chapters yet.';
         setStatusMessage(msg);
         throw new Error(msg);
       }

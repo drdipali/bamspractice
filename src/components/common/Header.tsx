@@ -125,7 +125,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <Text style={styles.liveCountBadgeTextCompact}>
                     {isSyncing
                       ? 'Syncing...'
-                      : `Loaded: ${loadedVerifiedCount.toLocaleString()} Verified Qs`}
+                      : `Loaded: ${loadedVerifiedCount.toLocaleString()} Qs`}
                   </Text>
                 </View>
               ) : null}
@@ -162,7 +162,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <Text style={styles.liveCountBadgeText}>
                   {isSyncing
                     ? 'Syncing...'
-                    : `Loaded: ${loadedVerifiedCount.toLocaleString()} Verified Qs`}
+                    : `Loaded: ${loadedVerifiedCount.toLocaleString()} Qs`}
                 </Text>
               </View>
             ) : null}

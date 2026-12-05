@@ -13,15 +13,13 @@ import {
   Search,
   X,
   Bookmark,
-  Check,
   CheckCircle2,
-  RefreshCw,
 } from 'lucide-react-native';
 import { THEME } from '../../constants/theme';
 import { Chapter } from '../../types';
 import { GROUPS, RAW_TREE } from '../../constants/syllabusData';
 import { useApp } from '../../context/AppContext';
-import { isQuestionChapterVerified, isValidQuestion } from '../../utils/chapterMapper';
+import { isValidQuestion } from '../../utils/chapterMapper';
 
 export const ChapterTree: React.FC = () => {
   const {
@@ -31,34 +29,16 @@ export const ChapterTree: React.FC = () => {
     toggleChapter,
     toggleGroup,
     bookmarkedIds,
-    practiceMode,
-    refreshQuestions,
     lastSyncNotice,
     dismissSyncNotice,
-    isSyncing,
     cloudSyncError,
   } = useApp();
 
   const [query, setQuery] = useState('');
-  const [isRefreshing, setIsRefreshing] = useState(false);
   const [openSections, setOpenSections] = useState<Record<string, boolean>>({
     s0: true, // Charaka Samhita open by default
     '0-0': true, // Sutrasthana open by default
   });
-
-  const handleManualRefresh = async () => {
-    if (isSyncing || isRefreshing) return;
-    setIsRefreshing(true);
-    try {
-      if (refreshQuestions) {
-        await refreshQuestions(true, true);
-      }
-    } catch (e) {
-      console.warn('Manual refresh failed:', e);
-    } finally {
-      setIsRefreshing(false);
-    }
-  };
 
   const toggleSection = (key: string) => {
     setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -115,22 +95,6 @@ export const ChapterTree: React.FC = () => {
     <View style={styles.card}>
       <View style={styles.cardHeaderRow}>
         <Text style={styles.cardTitle}>Choose chapters</Text>
-        <TouchableOpacity
-          style={styles.refreshBtn}
-          onPress={handleManualRefresh}
-          disabled={isRefreshing || isSyncing}
-          activeOpacity={0.7}
-          accessibilityLabel="Refresh Data"
-        >
-          {isRefreshing || isSyncing ? (
-            <ActivityIndicator size="small" color={THEME.colors.brand} />
-          ) : (
-            <RefreshCw size={13} color={THEME.colors.brand} />
-          )}
-          <Text style={styles.refreshBtnText}>
-            {isRefreshing || isSyncing ? 'Syncing...' : 'Refresh Data'}
-          </Text>
-        </TouchableOpacity>
       </View>
 
       {lastSyncNotice ? (
@@ -198,32 +162,25 @@ export const ChapterTree: React.FC = () => {
 
                     if (samhitaChapters.length === 0) return null;
 
-                    const isChapterVerifiedOnly = practiceMode === 'chapter_verified';
+                    // Available chapter IDs with >= 1 valid question
+                    const getChapterCount = (c: Chapter) =>
+                      c.totalCount !== undefined
+                        ? c.totalCount
+                        : c.verifiedCount !== undefined
+                        ? c.verifiedCount
+                        : c.qs.filter(isValidQuestion).length;
 
-                    // Available chapter IDs based on practice mode
                     const availableSamhitaChapterIds = samhitaChapters
-                      .filter((c) =>
-                        isChapterVerifiedOnly
-                          ? (c.verifiedCount !== undefined
-                              ? c.verifiedCount > 0
-                              : c.qs.some((q) => isQuestionChapterVerified(q) && isValidQuestion(q)))
-                          : (c.totalCount !== undefined
-                              ? c.totalCount > 0
-                              : (c.verifiedCount !== undefined ? c.verifiedCount > 0 : c.qs.some(isValidQuestion)))
-                      )
+                      .filter((c) => getChapterCount(c) > 0)
                       .map((c) => c.id);
 
-                    const samhitaVerifiedTotal = samhitaChapters.reduce(
-                      (acc, c) =>
-                        acc +
-                        (c.verifiedCount !== undefined
-                          ? c.verifiedCount
-                          : c.qs.filter((q) => isQuestionChapterVerified(q) && isValidQuestion(q)).length),
+                    const samhitaTotal = samhitaChapters.reduce(
+                      (acc, c) => acc + getChapterCount(c),
                       0
                     );
 
                     const samhitaTargetIds =
-                      isChapterVerifiedOnly && availableSamhitaChapterIds.length > 0
+                      availableSamhitaChapterIds.length > 0
                         ? availableSamhitaChapterIds
                         : samhitaChapters.map((c) => c.id);
 
@@ -255,10 +212,8 @@ export const ChapterTree: React.FC = () => {
                           <TouchableOpacity
                             style={styles.checkboxTouch}
                             onPress={() => {
-                              if (isChapterVerifiedOnly && availableSamhitaChapterIds.length === 0) {
-                                alert(
-                                  `No verified questions available in ${samhita.name} yet (Coming Soon). Switch to "Mixed & Mock Tests" at the top to access the unverified question bank.`
-                                );
+                              if (availableSamhitaChapterIds.length === 0) {
+                                alert(`No questions available in ${samhita.name} yet.`);
                                 return;
                               }
                               toggleGroup(samhitaTargetIds, !isAllSelected);
@@ -282,18 +237,16 @@ export const ChapterTree: React.FC = () => {
                           <View
                             style={[
                               styles.countBadge,
-                              isChapterVerifiedOnly && samhitaVerifiedTotal > 0 && styles.countBadgeVerified,
+                              samhitaTotal > 0 && styles.countBadgeVerified,
                             ]}
                           >
                             <Text
                               style={[
                                 styles.countBadgeText,
-                                isChapterVerifiedOnly && samhitaVerifiedTotal > 0 && styles.countBadgeTextVerified,
+                                samhitaTotal > 0 && styles.countBadgeTextVerified,
                               ]}
                             >
-                              {isChapterVerifiedOnly
-                                ? `${samhitaVerifiedTotal} Verified Qs`
-                                : `${selectedCount}/${samhitaTargetIds.length}`}
+                              {`${samhitaTotal.toLocaleString()} Qs`}
                             </Text>
                           </View>
                         </View>
@@ -328,23 +281,8 @@ export const ChapterTree: React.FC = () => {
 
                             if (isSingleTwoLevelTopic) {
                               const topicCh = sthanaChapters[0];
-                              const verifiedQs = topicCh.qs.filter(
-                                (q) => isQuestionChapterVerified(q) && isValidQuestion(q)
-                              );
-                              const allValidQs = topicCh.qs.filter(isValidQuestion);
-                              const verifiedCount =
-                                topicCh.verifiedCount !== undefined
-                                  ? topicCh.verifiedCount
-                                  : verifiedQs.length;
-                              const totalCount =
-                                topicCh.totalCount !== undefined
-                                  ? topicCh.totalCount
-                                  : topicCh.verifiedCount !== undefined
-                                  ? topicCh.verifiedCount
-                                  : allValidQs.length;
-                              const hasVerified = verifiedCount > 0;
-                              const isVisibleTopic = isChapterVerifiedOnly ? hasVerified : totalCount > 0;
-                              if (!isVisibleTopic) return null;
+                              const totalCount = getChapterCount(topicCh);
+                              if (totalCount === 0) return null;
 
                               const isChSelected = selectedChapters.includes(topicCh.id);
                               return (
@@ -375,24 +313,9 @@ export const ChapterTree: React.FC = () => {
                                   >
                                     {topicCh.name}
                                   </Text>
-                                  <View
-                                    style={[
-                                      styles.mcqPillVerified,
-                                      !isChapterVerifiedOnly && styles.mcqPill,
-                                    ]}
-                                  >
-                                    {isChapterVerifiedOnly && (
-                                      <Check size={10} color="#15803D" strokeWidth={3} />
-                                    )}
-                                    <Text
-                                      style={[
-                                        styles.mcqPillVerifiedText,
-                                        !isChapterVerifiedOnly && styles.mcqPillText,
-                                      ]}
-                                    >
-                                      {isChapterVerifiedOnly
-                                        ? `${verifiedCount} Verified`
-                                        : `${totalCount} MCQs`}
+                                  <View style={styles.mcqPillVerified}>
+                                    <Text style={styles.mcqPillVerifiedText}>
+                                      {`${totalCount.toLocaleString()} Qs`}
                                     </Text>
                                   </View>
                                 </TouchableOpacity>
@@ -400,28 +323,16 @@ export const ChapterTree: React.FC = () => {
                             }
 
                             const availableSthanaChapterIds = sthanaChapters
-                              .filter((c) =>
-                                isChapterVerifiedOnly
-                                  ? (c.verifiedCount !== undefined
-                                      ? c.verifiedCount > 0
-                                      : c.qs.some((q) => isQuestionChapterVerified(q) && isValidQuestion(q)))
-                                  : (c.totalCount !== undefined
-                                      ? c.totalCount > 0
-                                      : (c.verifiedCount !== undefined ? c.verifiedCount > 0 : c.qs.some(isValidQuestion)))
-                              )
+                              .filter((c) => getChapterCount(c) > 0)
                               .map((c) => c.id);
 
-                            const sthanaVerifiedTotal = sthanaChapters.reduce(
-                              (acc, c) =>
-                                acc +
-                                (c.verifiedCount !== undefined
-                                  ? c.verifiedCount
-                                  : c.qs.filter((q) => isQuestionChapterVerified(q) && isValidQuestion(q)).length),
+                            const sthanaTotal = sthanaChapters.reduce(
+                              (acc, c) => acc + getChapterCount(c),
                               0
                             );
 
                             const sthanaTargetIds =
-                              isChapterVerifiedOnly && availableSthanaChapterIds.length > 0
+                              availableSthanaChapterIds.length > 0
                                 ? availableSthanaChapterIds
                                 : sthanaChapters.map((c) => c.id);
 
@@ -454,10 +365,8 @@ export const ChapterTree: React.FC = () => {
                                   <TouchableOpacity
                                     style={styles.checkboxTouch}
                                     onPress={() => {
-                                      if (isChapterVerifiedOnly && availableSthanaChapterIds.length === 0) {
-                                        alert(
-                                          `No verified questions available in ${sectionName} yet (Coming Soon).`
-                                        );
+                                      if (availableSthanaChapterIds.length === 0) {
+                                        alert(`No questions available in ${sectionName} yet.`);
                                         return;
                                       }
                                       toggleGroup(sthanaTargetIds, !isSthanaAllSelected);
@@ -486,18 +395,16 @@ export const ChapterTree: React.FC = () => {
                                   <View
                                     style={[
                                       styles.countBadge,
-                                      isChapterVerifiedOnly && sthanaVerifiedTotal > 0 && styles.countBadgeVerified,
+                                      sthanaTotal > 0 && styles.countBadgeVerified,
                                     ]}
                                   >
                                     <Text
                                       style={[
                                         styles.countBadgeText,
-                                        isChapterVerifiedOnly && sthanaVerifiedTotal > 0 && styles.countBadgeTextVerified,
+                                        sthanaTotal > 0 && styles.countBadgeTextVerified,
                                       ]}
                                     >
-                                      {isChapterVerifiedOnly
-                                        ? `${sthanaVerifiedTotal} Qs`
-                                        : `${sthanaSelectedCount}/${sthanaTargetIds.length}`}
+                                      {`${sthanaTotal.toLocaleString()} Qs`}
                                     </Text>
                                   </View>
                                 </View>
@@ -511,19 +418,8 @@ export const ChapterTree: React.FC = () => {
                                       chapterBookmarksCount[chapter.name] ||
                                       0;
 
-                                    const verifiedQs = chapter.qs.filter(
-                                      (q) => isQuestionChapterVerified(q) && isValidQuestion(q)
-                                    );
-                                    const allValidQs = chapter.qs.filter(isValidQuestion);
-                                    const verifiedCount =
-                                      chapter.verifiedCount !== undefined ? chapter.verifiedCount : verifiedQs.length;
-                                    const totalCount =
-                                      chapter.totalCount !== undefined
-                                        ? chapter.totalCount
-                                        : (chapter.verifiedCount !== undefined ? chapter.verifiedCount : allValidQs.length);
-                                    const hasVerified = verifiedCount > 0;
-                                    const isChapterSelectable =
-                                      isChapterVerifiedOnly ? hasVerified : totalCount > 0;
+                                    const totalCount = getChapterCount(chapter);
+                                    const isChapterSelectable = totalCount > 0;
 
                                     const chapterDisplayTitle =
                                       typeof chapter.n === 'number' || /^\d+$/.test(String(chapter.n))
@@ -539,9 +435,9 @@ export const ChapterTree: React.FC = () => {
                                           !isChapterSelectable && styles.rowLevel3Disabled,
                                         ]}
                                         onPress={() => {
-                                          if (isChapterVerifiedOnly && !hasVerified) {
+                                          if (!isChapterSelectable) {
                                             alert(
-                                              `${chapterDisplayTitle} does not have verified questions yet (Coming Soon). Switch to "Mixed & Mock Tests" at the top to access the full question bank.`
+                                              `${chapterDisplayTitle} does not have questions yet.`
                                             );
                                             return;
                                           }
@@ -586,25 +482,16 @@ export const ChapterTree: React.FC = () => {
                                             </View>
                                           )}
 
-                                          {isChapterVerifiedOnly ? (
-                                            hasVerified ? (
-                                              <View style={styles.mcqPillVerified}>
-                                                <Check size={10} color="#15803D" strokeWidth={3} />
-                                                <Text style={styles.mcqPillVerifiedText}>
-                                                  {verifiedCount} Verified
-                                                </Text>
-                                              </View>
-                                            ) : (
-                                              <View style={styles.mcqPillComingSoon}>
-                                                <Text style={styles.mcqPillComingSoonText}>
-                                                  Coming Soon
-                                                </Text>
-                                              </View>
-                                            )
+                                          {isChapterSelectable ? (
+                                            <View style={styles.mcqPillVerified}>
+                                              <Text style={styles.mcqPillVerifiedText}>
+                                                {totalCount.toLocaleString()} Qs
+                                              </Text>
+                                            </View>
                                           ) : (
-                                            <View style={styles.mcqPill}>
-                                              <Text style={styles.mcqPillText}>
-                                                {totalCount} MCQs
+                                            <View style={styles.mcqPillComingSoon}>
+                                              <Text style={styles.mcqPillComingSoonText}>
+                                                Coming Soon
                                               </Text>
                                             </View>
                                           )}
@@ -629,13 +516,13 @@ export const ChapterTree: React.FC = () => {
                 <Text style={styles.groupHeader}>CUSTOM CHAPTERS & CMS</Text>
                 {customChapters.map((c) => {
                   const isChSelected = selectedChapters.includes(c.id);
-                  const isVerOnly = practiceMode === 'chapter_verified';
-                  const vCount =
-                    c.verifiedCount !== undefined
+                  const tCount =
+                    c.totalCount !== undefined
+                      ? c.totalCount
+                      : c.verifiedCount !== undefined
                       ? c.verifiedCount
-                      : c.qs.filter((q) => isQuestionChapterVerified(q) && isValidQuestion(q)).length;
-                  const tCount = c.totalCount !== undefined ? c.totalCount : c.qs.length;
-                  if (isVerOnly && vCount === 0) return null;
+                      : c.qs.filter(isValidQuestion).length;
+                  if (tCount === 0) return null;
                   return (
                     <TouchableOpacity
                       key={c.id}
@@ -651,16 +538,9 @@ export const ChapterTree: React.FC = () => {
                       <Text style={[styles.chapterLabel, isChSelected && styles.chapterLabelSelected]}>
                         {c.sam} › {c.sth} › {c.name}
                       </Text>
-                      {isVerOnly ? (
-                        <View style={styles.mcqPillVerified}>
-                          <Check size={10} color="#15803D" strokeWidth={3} />
-                          <Text style={styles.mcqPillVerifiedText}>{vCount} Verified</Text>
-                        </View>
-                      ) : (
-                        <View style={styles.mcqPill}>
-                          <Text style={styles.mcqPillText}>{tCount} MCQs</Text>
-                        </View>
-                      )}
+                      <View style={styles.mcqPillVerified}>
+                        <Text style={styles.mcqPillVerifiedText}>{tCount.toLocaleString()} Qs</Text>
+                      </View>
                     </TouchableOpacity>
                   );
                 })}

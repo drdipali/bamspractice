@@ -57,17 +57,13 @@ export const BuilderScreen: React.FC = () => {
       .filter((c): c is Chapter => c !== undefined)
       .map((c) => ({
         ...c,
-        qs: c.qs.filter((q) =>
-          practiceMode === 'chapter_verified'
-            ? isQuestionChapterVerified(q) && isValidQuestion(q)
-            : isValidQuestion(q)
-        ),
+        qs: c.qs.filter(isValidQuestion),
       }));
-  }, [selectedChapters, chapters, practiceMode]);
+  }, [selectedChapters, chapters]);
 
   const alloc = useMemo(() => {
-    return allocateQuestions(activeChapters, config, practiceMode === 'chapter_verified');
-  }, [activeChapters, config, practiceMode]);
+    return allocateQuestions(activeChapters, config, false);
+  }, [activeChapters, config]);
 
   return (
     <View style={styles.container}>
@@ -84,7 +80,7 @@ export const BuilderScreen: React.FC = () => {
         }
         subtitle={
           practiceMode === 'chapter_verified'
-            ? 'Practicing strictly verified, chapter-accurate questions.'
+            ? 'Chapter-wise & subject-wise AIAPGET practice.'
             : practiceMode === 'mixed_mock'
             ? 'Access full-syllabus AIAPGET weighted mock tests and practice pools.'
             : practiceMode === 'bookmarks'
@@ -121,7 +117,7 @@ export const BuilderScreen: React.FC = () => {
                 Chapter Practice
               </Text>
             </View>
-            <Text style={styles.modeSegmentSub} numberOfLines={1}>✓ Verified accurate</Text>
+            <Text style={styles.modeSegmentSub} numberOfLines={1}>All Samhitas & Subjects</Text>
           </TouchableOpacity>
 
           <TouchableOpacity

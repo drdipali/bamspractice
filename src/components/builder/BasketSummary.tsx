@@ -55,35 +55,28 @@ export const BasketSummary: React.FC = () => {
     }
   };
 
-  const isVerifiedOnly = practiceMode === 'chapter_verified';
-
   const activeChapters = useMemo(() => {
     return selectedChapters
       .map((id) => chapters.find((c) => c.id === id || c.name === id || String(c.id) === String(id)))
       .filter((c): c is Chapter => c !== undefined)
       .map((c) => ({
         ...c,
-        qs: c.qs.filter((q) =>
-          isVerifiedOnly
-            ? isQuestionChapterVerified(q) && isValidQuestion(q)
-            : isValidQuestion(q)
-        ),
+        qs: c.qs.filter(isValidQuestion),
       }));
-  }, [selectedChapters, chapters, isVerifiedOnly]);
+  }, [selectedChapters, chapters]);
 
   // Calculate total questions available across selected chapters based on chapter metadata counts
   const totalMetadataCount = useMemo(() => {
     return activeChapters.reduce((acc, c) => {
-      const count = isVerifiedOnly
-        ? (c.verifiedCount !== undefined
-            ? c.verifiedCount
-            : c.qs.filter((q) => isQuestionChapterVerified(q) && isValidQuestion(q)).length)
-        : (c.totalCount !== undefined
-            ? c.totalCount
-            : (c.verifiedCount !== undefined ? c.verifiedCount : c.qs.filter(isValidQuestion).length));
+      const count =
+        c.totalCount !== undefined
+          ? c.totalCount
+          : c.verifiedCount !== undefined
+          ? c.verifiedCount
+          : c.qs.filter(isValidQuestion).length;
       return acc + (count || 0);
     }, 0);
-  }, [activeChapters, isVerifiedOnly]);
+  }, [activeChapters]);
 
   // Unique sources
   const sourceCount = useMemo(() => {
@@ -93,8 +86,8 @@ export const BasketSummary: React.FC = () => {
 
   // Allocation metrics
   const alloc = useMemo(() => {
-    return allocateQuestions(activeChapters, config, practiceMode === 'chapter_verified');
-  }, [activeChapters, config, practiceMode]);
+    return allocateQuestions(activeChapters, config, false);
+  }, [activeChapters, config]);
 
   // Distribution options
   const distOptions: { value: DistributionType; label: string }[] = [
@@ -484,22 +477,22 @@ export const BasketSummary: React.FC = () => {
         </Text>
       )}
 
-      {/* Status & Verification Confirmation Banner */}
+      {/* Status & Availability Confirmation Banner */}
       {activeChapters.length > 0 && totalMetadataCount > 0 ? (
         <View style={styles.verifiedConfirmationBox}>
           <CheckCircle2 size={16} color={THEME.colors.ok} />
           <Text style={styles.verifiedConfirmationText}>
-            ✓ {totalMetadataCount.toLocaleString()} {isVerifiedOnly ? 'verified ' : ''}questions available across {activeChapters.length} selected chapter{activeChapters.length === 1 ? '' : 's'}
+            ✓ {totalMetadataCount.toLocaleString()} questions available across {activeChapters.length} selected chapter{activeChapters.length === 1 ? '' : 's'}
           </Text>
         </View>
       ) : activeChapters.length > 0 && totalMetadataCount === 0 ? (
         <View style={styles.warningBox}>
           <AlertTriangle size={16} color={THEME.colors.bad} />
           <Text style={styles.warningText}>
-            No verified questions available for the selected chapter(s) yet. (Labeled "Coming Soon")
+            No questions available for the selected chapter(s) yet.
           </Text>
         </View>
-      ) : statusMessage && !(totalMetadataCount > 0 && statusMessage.includes('No verified questions')) ? (
+      ) : statusMessage ? (
         <View style={styles.statusBox}>
           <CheckCircle2 size={16} color={THEME.colors.ok} />
           <Text style={styles.statusText}>{statusMessage}</Text>

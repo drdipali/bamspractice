@@ -58,10 +58,14 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
 
     // Wait for chapter syllabus to render including full BAMS & Samhita taxonomy
     await expect(page.getByText('Charaka Samhita')).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText(/Loaded: [1-9][\d,]* Verified Qs/)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Loaded: [1-9][\d,]* Qs/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Rachana Sharir (Anatomy)')).toBeVisible();
     await expect(page.getByText('Bhaishajya Ratnavali')).toBeVisible();
     await expect(page.getByText('Yogaratnakara')).toBeVisible();
+
+    // Verify Refresh Data & Rephrase buttons are not shown to students
+    await expect(page.getByText(/Refresh Data/i)).toHaveCount(0);
+    await expect(page.getByText(/Rephrase/i)).toHaveCount(0);
 
     // Verify Both language toggle button is never clipped at the right edge
     const bothBtn = page.getByText('Both', { exact: true }).first();
@@ -459,10 +463,10 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
       window.localStorage.setItem('available_syllabus_data', '{"stale":true}');
     });
 
-    // Return to Student Portal and confirm live sync notice + dynamic parent/child verified counts
+    // Return to Student Portal and confirm live sync notice + dynamic parent/child live counts
     await page.getByText('Back to App').click();
     await expect(
-      page.getByText('✓ Live Sync Complete: Successfully updated and verified latest questions!')
+      page.getByText('✓ Live Sync Complete: Successfully updated latest questions!')
     ).toBeVisible({ timeout: 10_000 });
     const staleKeysRemaining = await page.evaluate(() => ({
       verified: window.localStorage.getItem('verified_counts'),
@@ -473,16 +477,11 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
 
     await page.getByPlaceholder('Search, e.g. charaka sutra 1').fill('Osteology');
     await expect(page.getByText('Rachana Sharir (Anatomy)').first()).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('1 Verified Qs').first()).toBeVisible();
     await expect(page.getByText('Osteology / Asthi Sharir').first()).toBeVisible();
-    await expect(page.getByText('1 Verified', { exact: true }).first()).toBeVisible();
+    await expect(page.getByText('1 Qs', { exact: true }).first()).toBeVisible();
     await page.getByPlaceholder('Search, e.g. charaka sutra 1').fill('');
+    await expect(page.getByText(/Refresh Data/i)).toHaveCount(0);
 
-    // Verify Refresh Data button triggers live sync cleanly with zero overflow
-    await page.getByLabel('Refresh Data').click();
-    await expect(
-      page.getByText('✓ Live Sync Complete: Successfully updated and verified latest questions!')
-    ).toBeVisible({ timeout: 10_000 });
     const chapterOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > window.innerWidth
     );

@@ -246,8 +246,11 @@ function normalizeChapterCacheKey(key: string): string {
 export async function getCachedChapterSummary(): Promise<ChapterCountsSummary | null> {
   const validateSummary = (sum: ChapterCountsSummary | null): ChapterCountsSummary | null => {
     if (!sum || typeof sum !== 'object' || Object.keys(sum).length === 0) return null;
-    const totalVerified = Object.values(sum).reduce((acc, c) => acc + (c?.verifiedCount || 0), 0);
-    if (totalVerified === 0) return null;
+    const totalAvailable = Object.values(sum).reduce(
+      (acc, c) => acc + (c?.totalCount || c?.verifiedCount || 0),
+      0
+    );
+    if (totalAvailable === 0) return null;
     return sum;
   };
 

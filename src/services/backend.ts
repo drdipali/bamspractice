@@ -680,8 +680,8 @@ export function buildChaptersFromQuestions(cloudQuestions: Question[]): Chapter[
     if (!summary[rawTag]) {
       summary[rawTag] = { verifiedCount: 0, totalCount: 0 };
     }
-    summary[rawTag].totalCount++;
-    if (isQuestionChapterVerified(q) && isValidQuestion(q)) {
+    if (isValidQuestion(q)) {
+      summary[rawTag].totalCount++;
       summary[rawTag].verifiedCount++;
     }
   });
@@ -2017,20 +2017,20 @@ class BackendService {
         // Sanitize cache to exclude any legacy uncategorized or needs review entries
         let hasUncategorized = false;
         const cleanCached: ChapterCountsSummary = {};
-        let cachedVerifiedSum = 0;
+        let cachedTotalSum = 0;
         for (const [k, v] of Object.entries(cached)) {
           const lower = k.toLowerCase();
           if (lower.includes('uncategorized') || lower.includes('needs review')) {
             hasUncategorized = true;
           } else {
             cleanCached[k] = v;
-            cachedVerifiedSum += v?.verifiedCount || 0;
+            cachedTotalSum += v?.totalCount ?? v?.verifiedCount ?? 0;
           }
         }
         if (hasUncategorized) {
           await setCachedChapterSummary(cleanCached).catch(() => {});
         }
-        this.lastLoadedVerifiedCount = cachedVerifiedSum;
+        this.lastLoadedVerifiedCount = cachedTotalSum;
         return cleanCached;
       }
     }
@@ -2072,7 +2072,7 @@ class BackendService {
         } else {
           const summary: ChapterCountsSummary = {};
           const keyMap = new Map<string, string>();
-          let totalVerifiedRows = 0;
+          let totalLoadedRows = 0;
 
           allRows.forEach((row: any) => {
             const rawTag = String(row.chapter_mapping || row.chapterName || row.chaptername || row.ch || '')
@@ -2089,15 +2089,13 @@ class BackendService {
             if (!keyMap.has(lowerTag)) keyMap.set(lowerTag, groupKey);
             if (!summary[groupKey]) summary[groupKey] = { verifiedCount: 0, totalCount: 0 };
             summary[groupKey].totalCount++;
-            if (isRowChapterVerifiedStrict(row)) {
-              summary[groupKey].verifiedCount++;
-              totalVerifiedRows++;
-            }
+            summary[groupKey].verifiedCount++;
+            totalLoadedRows++;
           });
 
           // Keep in-memory questions synchronized with live Supabase rows
           this.questions = allRows as Question[];
-          this.lastLoadedVerifiedCount = totalVerifiedRows;
+          this.lastLoadedVerifiedCount = totalLoadedRows;
           this.lastCloudSyncError = null;
           await setCachedChapterSummary(summary);
           return summary;
@@ -2118,7 +2116,7 @@ class BackendService {
     if (this.questions.length > 0) {
       const summary: ChapterCountsSummary = {};
       const keyMap = new Map<string, string>();
-      let localVerifiedCount = 0;
+      let localTotalCount = 0;
       this.questions.forEach((q) => {
         const rawTag = String(
           q.chapterName || (q as any).chapter_mapping || (q as any).chaptername || q.ch || ''
@@ -2135,20 +2133,20 @@ class BackendService {
         const groupKey = keyMap.get(lowerTag) || rawTag;
         if (!keyMap.has(lowerTag)) keyMap.set(lowerTag, groupKey);
         if (!summary[groupKey]) summary[groupKey] = { verifiedCount: 0, totalCount: 0 };
-        summary[groupKey].totalCount++;
-        if (isQuestionChapterVerified(q) && isValidQuestion(q)) {
+        if (isValidQuestion(q)) {
+          summary[groupKey].totalCount++;
           summary[groupKey].verifiedCount++;
-          localVerifiedCount++;
+          localTotalCount++;
         }
       });
-      this.lastLoadedVerifiedCount = localVerifiedCount;
+      this.lastLoadedVerifiedCount = localTotalCount;
       await setCachedChapterSummary(summary);
       return summary;
     }
 
     // 3. Default pre-computed static syllabus summary:
     this.lastLoadedVerifiedCount = Object.values(DEFAULT_CHAPTER_SUMMARY).reduce(
-      (acc, item) => acc + (item?.verifiedCount || 0),
+      (acc, item) => acc + (item?.totalCount ?? item?.verifiedCount ?? 0),
       0
     );
     await setCachedChapterSummary(DEFAULT_CHAPTER_SUMMARY);
@@ -2176,7 +2174,6 @@ class BackendService {
       if (!isValidQuestion(q)) return false;
       const tag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '').toLowerCase();
       if (tag.includes('uncategorized') || tag.includes('needs review')) return false;
-      if (verifiedOnly && !isQuestionChapterVerified(q)) return false;
       return true;
     };
 
@@ -2184,11 +2181,10 @@ class BackendService {
     if (isRemoteSupabaseConfigured()) {
       try {
         const client = createFreshSupabaseClient();
-        let query = client.from('questions').select('*');
-        if (verifiedOnly) {
-          query = query.eq('is_chapter_verified', true);
-        }
-        query = query.or(`chapter_mapping.ilike."${exactTag}",chapterName.ilike."${exactTag}",ch.ilike."${exactTag}"`);
+        const query = client
+          .from('questions')
+          .select('*')
+          .or(`chapter_mapping.ilike."${exactTag}",chapterName.ilike."${exactTag}",ch.ilike."${exactTag}"`);
 
         const { data, error } = await query;
         if (!error && data && data.length > 0) {
@@ -2262,7 +2258,6 @@ class BackendService {
       if (!isValidQuestion(q)) return false;
       const tag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '').toLowerCase();
       if (tag.includes('uncategorized') || tag.includes('needs review')) return false;
-      if (verifiedOnly && !isQuestionChapterVerified(q)) return false;
       return true;
     };
 
@@ -2289,7 +2284,7 @@ class BackendService {
           {
             chapter_mappings: exactTags,
             limit_count: Math.max(100, Math.min(500, exactTags.length * 5)),
-            verified_only: verifiedOnly,
+            verified_only: false,
           }
         );
 
@@ -2332,10 +2327,6 @@ class BackendService {
                 .map((tag) => `chapter_mapping.ilike."${tag}",chapterName.ilike."${tag}",ch.ilike."${tag}"`)
                 .join(',');
               query = query.or(ilikeClauses);
-            }
-
-            if (verifiedOnly) {
-              query = query.eq('is_chapter_verified', true);
             }
 
             const { data, error } = await query;
@@ -2521,9 +2512,7 @@ class BackendService {
       throw new Error('Unable to fetch live practice questions from Cloud DB. Please check your internet connection.');
     }
 
-    const verified = pool.filter(isQuestionChapterVerified);
-    const candidatePool = verified.length >= count ? verified : pool;
-    const shuffled = [...candidatePool].sort(() => Math.random() - 0.5);
+    const shuffled = [...pool].sort(() => Math.random() - 0.5);
     return shuffled.slice(0, count);
   }
 
@@ -2578,8 +2567,13 @@ class BackendService {
     const creatorName = isEditor
       ? (this.currentUser?.name || this.currentUser?.username || 'Editor')
       : (questionData.created_by || questionData.createdBy);
-    const isVerified = isEditor ? false : Boolean(questionData.is_chapter_verified ?? questionData.isChapterVerified);
     const resolvedMapping = questionData.chapterName || String(questionData.ch || '');
+    const isUncat =
+      resolvedMapping.toLowerCase().includes('uncategorized') ||
+      resolvedMapping.toLowerCase().includes('needs review');
+    const isVerified = isUncat
+      ? false
+      : Boolean(questionData.is_chapter_verified ?? questionData.isChapterVerified ?? true);
 
     const newQuestion: Question = {
       id,
@@ -2651,7 +2645,11 @@ class BackendService {
 
       const id = `q_custom_${Date.now()}_${idx}_${Math.random().toString(36).substring(2, 6)}`;
       const rowCreator = creatorName || qData.created_by || qData.createdBy;
-      const isVerified = isEditor ? false : Boolean(qData.is_chapter_verified ?? qData.isChapterVerified);
+      const lowerMapping = String(qData.chapterName || '').toLowerCase();
+      const isUncat = lowerMapping.includes('uncategorized') || lowerMapping.includes('needs review');
+      const isVerified = isUncat
+        ? false
+        : Boolean(qData.is_chapter_verified ?? qData.isChapterVerified ?? true);
 
       addedQuestions.push({
         id,

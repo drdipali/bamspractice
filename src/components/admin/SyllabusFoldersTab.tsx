@@ -476,7 +476,7 @@ export const SyllabusFoldersTab: React.FC = () => {
   const handleOpenFolderUpload = () => {
     setUploadFileName('');
     setUploadParseResult(null);
-    setUploadMarkVerified(!isEditor);
+    setUploadMarkVerified(true);
     setIsFolderUploadOpen(true);
   };
 
@@ -507,7 +507,7 @@ export const SyllabusFoldersTab: React.FC = () => {
     setErrorBanner(null);
     try {
       const targetTag = selectedFolder.exactMapping;
-      const shouldVerify = isEditor ? false : uploadMarkVerified;
+      const shouldVerify = uploadMarkVerified;
       const payload = uploadParseResult.validQuestions.map((q) => ({
         ...q,
         ch: targetTag,
@@ -1626,7 +1626,7 @@ export const SyllabusFoldersTab: React.FC = () => {
             ? selectedFolder.exactMapping
             : undefined
         }
-        defaultVerified={!isEditor && Boolean(selectedFolder && !selectedFolder.isUncategorized)}
+        defaultVerified={Boolean(selectedFolder && !selectedFolder.isUncategorized)}
         onClose={() => {
           setIsEditorModalOpen(false);
           setEditorModalQuestion(null);
