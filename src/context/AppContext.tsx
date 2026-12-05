@@ -54,6 +54,7 @@ export interface AppContextType {
   // Dynamic chapters & questions from cloud database
   chapters: Chapter[];
   allQuestions: Record<string | number, Question>;
+  loadedVerifiedCount: number;
   refreshQuestions: (forceCloudSync?: boolean, showLiveBanner?: boolean) => Promise<void>;
   lastSyncNotice: string | null;
   dismissSyncNotice: () => void;
@@ -124,6 +125,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [mockBlueprint, setMockBlueprint] = useState<MockBlueprintItem[]>(DEFAULT_MOCK_BLUEPRINT);
   const [cloudSyncError, setCloudSyncError] = useState<string | null>(null);
   const [isSyncing, setIsSyncing] = useState<boolean>(false);
+  const [loadedVerifiedCount, setLoadedVerifiedCount] = useState<number>(0);
   const [lastSyncNotice, setLastSyncNotice] = useState<string | null>(null);
 
   const dismissSyncNotice = () => setLastSyncNotice(null);
@@ -149,6 +151,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       await backend.getSyllabusTopics(true).catch(() => []);
       const chList = await backend.getChapters(true);
       setChapters(chList);
+      const verifiedTotal =
+        backend.getTotalVerifiedQuestionsCount() ||
+        chList.reduce((acc, c) => acc + (c.verifiedCount || 0), 0);
+      setLoadedVerifiedCount(verifiedTotal);
 
       // Update in-memory questions map cleanly
       const qList = await backend.getQuestions();
@@ -835,6 +841,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setView,
         chapters,
         allQuestions,
+        loadedVerifiedCount,
         refreshQuestions,
         lastSyncNotice,
         dismissSyncNotice,

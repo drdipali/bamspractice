@@ -377,9 +377,14 @@ export const RAW_TREE_DEFINITIONS: SamhitaDef[] = SYLLABUS_TAXONOMY.map((item) =
 export function findTaxonomySubject(nameOrAlias?: string | null): TaxonomySubject | null {
   const clean = String(nameOrAlias || '').trim().toLowerCase();
   if (!clean) return null;
+  const flatClean = clean.replace(/[^a-z0-9]/g, '');
 
-  // 1. Exact canonical match
-  const exact = SYLLABUS_TAXONOMY.find((s) => s.name.toLowerCase() === clean);
+  // 1. Exact canonical match (or normalized space/punctuation match)
+  const exact = SYLLABUS_TAXONOMY.find(
+    (s) =>
+      s.name.toLowerCase() === clean ||
+      (flatClean.length >= 3 && s.name.toLowerCase().replace(/[^a-z0-9]/g, '') === flatClean)
+  );
   if (exact) return exact;
 
   // 2. Canonical partial or alias match
@@ -391,12 +396,22 @@ export function findTaxonomySubject(nameOrAlias?: string | null): TaxonomySubjec
           const escaped = lowerA.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
           return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, 'i').test(clean);
         }
-        return clean === lowerA || clean.includes(lowerA);
+        const flatA = lowerA.replace(/[^a-z0-9]/g, '');
+        return (
+          clean === lowerA ||
+          clean.includes(lowerA) ||
+          (flatA.length >= 4 && flatClean.includes(flatA))
+        );
       })
     ) {
       return subj;
     }
-    if (clean.includes(subj.name.toLowerCase()) || subj.name.toLowerCase().includes(clean)) {
+    const flatSubj = subj.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+    if (
+      clean.includes(subj.name.toLowerCase()) ||
+      subj.name.toLowerCase().includes(clean) ||
+      (flatSubj.length >= 4 && flatClean.includes(flatSubj))
+    ) {
       return subj;
     }
   }

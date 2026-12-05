@@ -348,7 +348,7 @@ function normalizeSubjectAlias(s: string): string {
   if (clean.includes('bhavaprak') || clean.includes('bhava')) return 'bhavaprakasha';
   if (clean.includes('yogaratna')) return 'yogaratnakara';
   if (clean.includes('ratnavali')) return 'bhaishajya ratnavali';
-  if (clean.includes('rachana') || clean.includes('anatomy')) return 'rachana sharir (anatomy)';
+  if (clean.includes('rachana') || clean.includes('rachna') || clean.includes('anatomy')) return 'rachana sharir (anatomy)';
   if (clean.includes('kriya') || clean.includes('physiology')) return 'kriya sharir (physiology)';
   if (clean.includes('padartha') || clean.includes('itihas')) return 'padartha vigyan & ayurveda itihas';
   if (clean.includes('sanskrit')) return 'sanskrit';
@@ -706,11 +706,16 @@ class BackendService {
   private studentFeedback: StudentFeedback[] = [];
   private isInitialized = false;
   private lastCloudSyncError: string | null = null;
+  private lastLoadedVerifiedCount: number = 0;
   private isSyncingFromCloud: boolean = false;
   private bundledQuestionsPromise: Promise<Question[]> | null = null;
 
   getLastCloudSyncError(): string | null {
     return this.lastCloudSyncError;
+  }
+
+  getTotalVerifiedQuestionsCount(): number {
+    return this.lastLoadedVerifiedCount;
   }
 
   async clearChapterCaches(): Promise<void> {
@@ -1114,11 +1119,11 @@ class BackendService {
         });
 
       this.questions = [...activeCustom, ...baseQuestions].filter((q) => !isSeedId(q.id));
-      if (this.questions.length === 0) {
-        this.loadBundledQuestions().catch(() => {});
+      if (this.questions.length === 0 && !isRemoteSupabaseConfigured()) {
+        await this.loadBundledQuestions().catch(() => {});
       }
 
-      // Pre-warm lightweight chapter counts summary without downloading full 30,000+ question bank
+      // Pre-warm lightweight chapter counts summary
       await this.getChapterCountsSummary().catch(() => {});
 
       // 5. Mock Blueprint
@@ -2032,22 +2037,25 @@ class BackendService {
         // Sanitize cache to exclude any legacy uncategorized or needs review entries
         let hasUncategorized = false;
         const cleanCached: ChapterCountsSummary = {};
+        let cachedVerifiedSum = 0;
         for (const [k, v] of Object.entries(cached)) {
           const lower = k.toLowerCase();
           if (lower.includes('uncategorized') || lower.includes('needs review')) {
             hasUncategorized = true;
           } else {
             cleanCached[k] = v;
+            cachedVerifiedSum += v?.verifiedCount || 0;
           }
         }
         if (hasUncategorized) {
           await setCachedChapterSummary(cleanCached).catch(() => {});
         }
+        this.lastLoadedVerifiedCount = cachedVerifiedSum;
         return cleanCached;
       }
     }
 
-    // 1. If Supabase is configured, fetch live paginated chapter summary with zero-cache headers
+    // 1. If Supabase is configured, fetch all rows with explicit .select('*', { count: 'exact' }) paginated loop
     if (isRemoteSupabaseConfigured()) {
       try {
         const client = createFreshSupabaseClient();
@@ -2059,11 +2067,12 @@ class BackendService {
         while (hasMore) {
           const { data, error } = await client
             .from('questions')
-            .select('chapter_mapping, chapterName, ch, is_chapter_verified', { count: 'exact' })
+            .select('*', { count: 'exact' })
             .range(offset, offset + PAGE_SIZE - 1);
 
           if (error) {
-            throw new Error(`Supabase chapter count query failed: ${error.message}`);
+            console.error('[Supabase] questions SELECT failed:', error);
+            throw new Error(`Supabase query failed: ${error.message}`);
           }
 
           if (data && data.length > 0) {
@@ -2075,44 +2084,65 @@ class BackendService {
           }
         }
 
-        const summary: ChapterCountsSummary = {};
-        const keyMap = new Map<string, string>();
-        allRows.forEach((row: any) => {
-          const rawTag = String(row.chapter_mapping || row.chapterName || row.ch || '')
-            .replace(/[›→]/g, '>')
-            .replace(/\s*>\s*/g, ' > ')
-            .trim();
-          if (!rawTag) return;
-          const lowerTag = rawTag.toLowerCase();
-          // Strictly exclude any question or chapter whose chapter_mapping contains "Uncategorized" or "Needs Review"
-          if (lowerTag.includes('uncategorized') || lowerTag.includes('needs review')) {
-            return;
-          }
-          const groupKey = keyMap.get(lowerTag) || rawTag;
-          if (!keyMap.has(lowerTag)) keyMap.set(lowerTag, groupKey);
-          if (!summary[groupKey]) summary[groupKey] = { verifiedCount: 0, totalCount: 0 };
-          summary[groupKey].totalCount++;
-          if (isRowChapterVerifiedStrict(row)) {
-            summary[groupKey].verifiedCount++;
-          }
-        });
+        if (allRows.length === 0) {
+          const rlsMsg =
+            'Supabase returned 0 questions. Verify RLS SELECT policy allows anon/authenticated reads on questions.';
+          console.error('[Supabase]', rlsMsg);
+          this.lastCloudSyncError = rlsMsg;
+        } else {
+          const summary: ChapterCountsSummary = {};
+          const keyMap = new Map<string, string>();
+          let totalVerifiedRows = 0;
 
-        this.lastCloudSyncError = null;
-        await setCachedChapterSummary(summary);
-        return summary;
+          allRows.forEach((row: any) => {
+            const rawTag = String(row.chapter_mapping || row.chapterName || row.chaptername || row.ch || '')
+              .replace(/[›→]/g, '>')
+              .replace(/\s*>\s*/g, ' > ')
+              .trim();
+            if (!rawTag) return;
+            const lowerTag = rawTag.toLowerCase();
+            // Strictly exclude any question or chapter whose chapter_mapping contains "Uncategorized" or "Needs Review"
+            if (lowerTag.includes('uncategorized') || lowerTag.includes('needs review')) {
+              return;
+            }
+            const groupKey = keyMap.get(lowerTag) || rawTag;
+            if (!keyMap.has(lowerTag)) keyMap.set(lowerTag, groupKey);
+            if (!summary[groupKey]) summary[groupKey] = { verifiedCount: 0, totalCount: 0 };
+            summary[groupKey].totalCount++;
+            if (isRowChapterVerifiedStrict(row)) {
+              summary[groupKey].verifiedCount++;
+              totalVerifiedRows++;
+            }
+          });
+
+          // Keep in-memory questions synchronized with live Supabase rows
+          this.questions = allRows as Question[];
+          this.lastLoadedVerifiedCount = totalVerifiedRows;
+          this.lastCloudSyncError = null;
+          await setCachedChapterSummary(summary);
+          return summary;
+        }
       } catch (err: any) {
         const msg = err?.message || 'Failed to fetch live chapter counts from Supabase.';
-        console.warn('[Backend] Error fetching remote chapter summary:', msg);
+        console.error('[Backend] Error fetching remote chapter summary:', msg);
         this.lastCloudSyncError = msg;
       }
+    }
+
+    // Ensure bundled offline questions are loaded if memory is still empty
+    if (this.questions.length === 0) {
+      await this.loadBundledQuestions().catch(() => {});
     }
 
     // 2. If memory questions exist (local/admin/offline/synced):
     if (this.questions.length > 0) {
       const summary: ChapterCountsSummary = {};
       const keyMap = new Map<string, string>();
+      let localVerifiedCount = 0;
       this.questions.forEach((q) => {
-        const rawTag = String(q.chapterName || (q as any).chapter_mapping || q.ch || '')
+        const rawTag = String(
+          q.chapterName || (q as any).chapter_mapping || (q as any).chaptername || q.ch || ''
+        )
           .replace(/[›→]/g, '>')
           .replace(/\s*>\s*/g, ' > ')
           .trim();
@@ -2128,13 +2158,19 @@ class BackendService {
         summary[groupKey].totalCount++;
         if (isQuestionChapterVerified(q) && isValidQuestion(q)) {
           summary[groupKey].verifiedCount++;
+          localVerifiedCount++;
         }
       });
+      this.lastLoadedVerifiedCount = localVerifiedCount;
       await setCachedChapterSummary(summary);
       return summary;
     }
 
     // 3. Default pre-computed static syllabus summary:
+    this.lastLoadedVerifiedCount = Object.values(DEFAULT_CHAPTER_SUMMARY).reduce(
+      (acc, item) => acc + (item?.verifiedCount || 0),
+      0
+    );
     await setCachedChapterSummary(DEFAULT_CHAPTER_SUMMARY);
     return DEFAULT_CHAPTER_SUMMARY;
   }

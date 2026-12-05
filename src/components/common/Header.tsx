@@ -19,7 +19,16 @@ export const Header: React.FC<HeaderProps> = ({
   subtitle = 'Tick chapters from any Samhita or subject.',
   rightAction,
 }) => {
-  const { language, setLanguage, currentUser, logOut, navigateToAdmin, view } = useApp();
+  const {
+    language,
+    setLanguage,
+    currentUser,
+    logOut,
+    navigateToAdmin,
+    view,
+    loadedVerifiedCount,
+    isSyncing,
+  } = useApp();
   const { width } = useWindowDimensions();
   const isMobile = width < 640;
   const [isFeedbackOpen, setIsFeedbackOpen] = useState(false);
@@ -98,7 +107,7 @@ export const Header: React.FC<HeaderProps> = ({
             {renderUserBadge(true)}
           </View>
 
-          {/* Row 2: En | हिन्दी | Both toggle & Feedback / Right Action */}
+          {/* Row 2: En | हिन्दी | Both toggle, Live Count & Feedback / Right Action */}
           <View style={styles.mobileRow2}>
             <View style={styles.langAreaMobile}>
               <SegmentedControl
@@ -111,6 +120,17 @@ export const Header: React.FC<HeaderProps> = ({
 
             <View style={styles.mobileRightActions}>
               {currentUser && view !== 'admin' && view !== 'auth' ? (
+                <View style={styles.liveCountBadgeCompact}>
+                  <CheckCircle2 size={10} color="#047857" />
+                  <Text style={styles.liveCountBadgeTextCompact}>
+                    {isSyncing
+                      ? 'Syncing...'
+                      : `Loaded: ${loadedVerifiedCount.toLocaleString()} Verified Qs`}
+                  </Text>
+                </View>
+              ) : null}
+
+              {currentUser && view !== 'admin' && view !== 'auth' ? (
                 <TouchableOpacity
                   style={styles.feedbackBtnCompact}
                   onPress={() => setIsFeedbackOpen(true)}
@@ -118,7 +138,7 @@ export const Header: React.FC<HeaderProps> = ({
                   accessibilityLabel="Give Feedback"
                 >
                   <MessageSquare size={12} color="#047857" />
-                  <Text style={styles.feedbackBtnTextCompact}>💬 Feedback</Text>
+                  <Text style={styles.feedbackBtnTextCompact}>Feedback</Text>
                 </TouchableOpacity>
               ) : null}
 
@@ -136,6 +156,17 @@ export const Header: React.FC<HeaderProps> = ({
           </View>
 
           <View style={styles.rightCluster}>
+            {currentUser && view !== 'admin' && view !== 'auth' ? (
+              <View style={styles.liveCountBadge}>
+                <CheckCircle2 size={12} color="#047857" />
+                <Text style={styles.liveCountBadgeText}>
+                  {isSyncing
+                    ? 'Syncing...'
+                    : `Loaded: ${loadedVerifiedCount.toLocaleString()} Verified Qs`}
+                </Text>
+              </View>
+            ) : null}
+
             {renderUserBadge(false)}
 
             <View style={styles.actionAndLangRow}>
@@ -147,7 +178,7 @@ export const Header: React.FC<HeaderProps> = ({
                   accessibilityLabel="Give Feedback"
                 >
                   <MessageSquare size={13} color="#047857" />
-                  <Text style={styles.feedbackBtnText}>💬 Feedback</Text>
+                  <Text style={styles.feedbackBtnText}>Feedback</Text>
                 </TouchableOpacity>
               ) : null}
 
@@ -326,15 +357,55 @@ const styles = StyleSheet.create({
     color: THEME.colors.muted,
     marginTop: 2,
   },
+  liveCountBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingVertical: 5,
+    paddingHorizontal: 9,
+    borderRadius: THEME.radius.md,
+    maxWidth: '100%',
+    flexShrink: 1,
+  },
+  liveCountBadgeText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#065F46',
+  },
+  liveCountBadgeCompact: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: '#ECFDF5',
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+    paddingVertical: 4,
+    paddingHorizontal: 7,
+    borderRadius: THEME.radius.sm,
+    maxWidth: '100%',
+    flexShrink: 1,
+  },
+  liveCountBadgeTextCompact: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#065F46',
+  },
   rightCluster: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 10,
+    justifyContent: 'flex-end',
+    gap: 8,
     flexWrap: 'wrap',
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   userBadgeRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: 6,
     backgroundColor: THEME.colors.bg,
     paddingVertical: 3,
@@ -342,6 +413,7 @@ const styles = StyleSheet.create({
     borderRadius: THEME.radius.md,
     borderWidth: 1,
     borderColor: THEME.colors.line,
+    maxWidth: '100%',
   },
   userBadgeRowCompact: {
     gap: 4,
@@ -395,11 +467,16 @@ const styles = StyleSheet.create({
   actionAndLangRow: {
     flexDirection: 'row',
     alignItems: 'center',
+    justifyContent: 'flex-end',
     gap: 8,
     flexWrap: 'wrap',
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   langArea: {
     minWidth: 150,
+    maxWidth: '100%',
+    flexShrink: 1,
   },
   langSegment: {
     width: '100%',

@@ -58,9 +58,17 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
 
     // Wait for chapter syllabus to render including full BAMS & Samhita taxonomy
     await expect(page.getByText('Charaka Samhita')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Loaded: [1-9][\d,]* Verified Qs/)).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText('Rachana Sharir (Anatomy)')).toBeVisible();
     await expect(page.getByText('Bhaishajya Ratnavali')).toBeVisible();
     await expect(page.getByText('Yogaratnakara')).toBeVisible();
+
+    // Verify Both language toggle button is never clipped at the right edge
+    const bothBtn = page.getByText('Both', { exact: true }).first();
+    await expect(bothBtn).toBeVisible();
+    const bothBox = await bothBtn.boundingBox();
+    expect(bothBox).not.toBeNull();
+    expect(bothBox!.x + bothBox!.width).toBeLessThanOrEqual(391);
 
     // Assert zero horizontal overflow on mobile viewport
     const overflow = await page.evaluate(() => ({
