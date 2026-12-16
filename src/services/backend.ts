@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, SupabaseClient } from '@supabase/supabase-js';
 import { UserRecord, QuizAttemptRecord, StaffAccount } from '../types/auth';
 import { Chapter, Question, MockBlueprintItem, SamhitaDef, StudentFeedback, StudentProgressLog, SyllabusTopic } from '../types';
 import { INITIAL_SEED_QUESTIONS } from './seedQuestions';
@@ -46,22 +46,76 @@ const STUDENT_PROGRESS_STORAGE_KEY = 'bams_student_progress_logs_v1';
 const SYLLABUS_TOPICS_STORAGE_KEY = 'bams_syllabus_topics_v1';
 const STUDENT_FEEDBACK_STORAGE_KEY = 'bams_student_feedback_v1';
 
-function createFreshSupabaseClient() {
-  return createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
-    global: {
-      fetch: (input: RequestInfo | URL, init?: RequestInit) => {
-        const headers = new Headers(init?.headers || {});
+const SUPABASE_RETRY_ATTEMPTS = 2;
+const SUPABASE_RETRY_DELAY_MS = 1000;
+
+async function fetchWithSupabaseRetry(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  noCache = false
+): Promise<Response> {
+  let lastErr: any;
+  for (let attempt = 0; attempt <= SUPABASE_RETRY_ATTEMPTS; attempt++) {
+    try {
+      const headers = new Headers(init?.headers || {});
+      if (noCache) {
         headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
         headers.set('Pragma', 'no-cache');
         headers.set('Expires', '0');
-        return fetch(input, {
-          ...init,
-          cache: 'no-store',
-          headers,
-        });
+      }
+      const res = await fetch(input, {
+        ...init,
+        ...(noCache ? { cache: 'no-store' as RequestCache } : {}),
+        headers,
+      });
+      if (res.status >= 500 || res.status === 429) {
+        if (attempt < SUPABASE_RETRY_ATTEMPTS) {
+          await new Promise((r) => setTimeout(r, SUPABASE_RETRY_DELAY_MS));
+          continue;
+        }
+      }
+      return res;
+    } catch (err) {
+      lastErr = err;
+      if (attempt < SUPABASE_RETRY_ATTEMPTS) {
+        await new Promise((r) => setTimeout(r, SUPABASE_RETRY_DELAY_MS));
+        continue;
+      }
+    }
+  }
+  throw lastErr;
+}
+
+let _cachedDefaultClient: SupabaseClient<any> | null = null;
+let _cachedFreshClient: SupabaseClient<any> | null = null;
+
+function getResilientSupabaseClient(noCache = false): SupabaseClient<any> {
+  if (noCache) {
+    if (!_cachedFreshClient) {
+      _cachedFreshClient = createClient<any>(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: {
+          fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+            fetchWithSupabaseRetry(input, init, true),
+        },
+      });
+    }
+    return _cachedFreshClient;
+  }
+  if (!_cachedDefaultClient) {
+    _cachedDefaultClient = createClient<any>(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+      global: {
+        fetch: (input: RequestInfo | URL, init?: RequestInit) =>
+          fetchWithSupabaseRetry(input, init, false),
       },
-    },
-  });
+    });
+  }
+  return _cachedDefaultClient;
+}
+
+function createFreshSupabaseClient() {
+  return getResilientSupabaseClient(true);
 }
 
 function isRowChapterVerifiedStrict(row: any): boolean {
@@ -977,8 +1031,8 @@ class BackendService {
           offsets.push(from);
         }
 
-        // Fetch paginated batches in parallel waves of 6 concurrent requests
-        const CONCURRENCY = 6;
+        // Fetch paginated batches in parallel waves of 4 so concurrent users/topics queries never starve
+        const CONCURRENCY = 4;
         for (let i = 0; i < offsets.length; i += CONCURRENCY) {
           const slice = offsets.slice(i, i + CONCURRENCY);
           const waveResults = await Promise.all(
@@ -1060,7 +1114,7 @@ class BackendService {
   private async syncStaffAccountsRemote(): Promise<void> {
     if (!isRemoteSupabaseConfigured()) return;
     try {
-      const supaClient = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const supaClient = getResilientSupabaseClient(false);
       const { data: supaStaff, error: staffErr } = await supaClient.from('staff_accounts').select('*');
       if (!staffErr && supaStaff && supaStaff.length > 0) {
         this.staffAccounts = supaStaff;
@@ -1279,7 +1333,7 @@ class BackendService {
 
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         await client.from('users').upsert({
           id: newUser.id,
           email: newUser.email,
@@ -1510,7 +1564,7 @@ class BackendService {
     await this.initialize();
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const { data, error } = await client
         .from('users')
         .select('*')
@@ -1554,7 +1608,7 @@ class BackendService {
     await this.initialize();
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = createFreshSupabaseClient();
       const { data, error } = await client
         .from('users')
         .select('*')
@@ -1586,7 +1640,7 @@ class BackendService {
   async getServerTime(): Promise<number> {
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         // Try RPC if configured
         const { data, error } = await client.rpc('get_server_time');
         if (!error && data) {
@@ -1594,10 +1648,14 @@ class BackendService {
           if (!isNaN(t)) return t;
         }
         // Fallback: fetch response header 'date' from Supabase REST endpoint
-        const res = await fetch(`${SUPABASE_CONFIG.url}/rest/v1/`, {
-          method: 'HEAD',
-          headers: { apikey: SUPABASE_CONFIG.anonKey },
-        });
+        const res = await fetchWithSupabaseRetry(
+          `${SUPABASE_CONFIG.url}/rest/v1/`,
+          {
+            method: 'HEAD',
+            headers: { apikey: SUPABASE_CONFIG.anonKey },
+          },
+          true
+        );
         const serverDate = res.headers.get('date');
         if (serverDate) {
           const t = new Date(serverDate).getTime();
@@ -1708,7 +1766,7 @@ class BackendService {
     const cleanNote = note && note.trim() ? note.trim() : null;
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const updateFields = {
         access_status: 'pending',
         access_requested_at: nowIso,
@@ -1835,7 +1893,7 @@ class BackendService {
       : (user.payment_note ?? user.access_request_note ?? null);
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const updatePayload: Record<string, any> = {
         subscription_expires_at: expiryIso,
         access_status: 'active',
@@ -1888,7 +1946,7 @@ class BackendService {
     if (!user) throw new Error('User not found.');
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const { error } = await client
         .from('users')
         .upsert(
@@ -1929,7 +1987,7 @@ class BackendService {
     let user = this.users.find((u) => u.id === userId || u.email === userId);
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const { data, error } = await client
         .from('users')
         .select('*')
@@ -1965,7 +2023,7 @@ class BackendService {
     await this.initialize();
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         const { data, error } = await client.from('staff_accounts').select('*');
         if (!error && data && data.length > 0) {
           this.staffAccounts = data;
@@ -2007,7 +2065,7 @@ class BackendService {
 
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         await client.from('staff_accounts').insert({
           id: newStaff.id,
           name: newStaff.name,
@@ -2035,7 +2093,7 @@ class BackendService {
 
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         await client.from('staff_accounts').update({ is_active: isActive }).eq('id', id);
       } catch (e) {
         console.warn('[Backend] Supabase update staff_account notice:', e);
@@ -2050,7 +2108,7 @@ class BackendService {
 
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         await client.from('staff_accounts').delete().eq('id', id);
       } catch (e) {}
     }
@@ -2601,7 +2659,7 @@ class BackendService {
 
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         const { data, count, error } = await client
           .from('questions')
           .select('*', { count: 'exact' })
@@ -2760,7 +2818,7 @@ class BackendService {
     };
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const { error } = await client.from('questions').insert([
         {
           id: newQuestion.id,
@@ -2838,7 +2896,7 @@ class BackendService {
 
     if (addedQuestions.length > 0) {
       if (isRemoteSupabaseConfigured()) {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         for (let i = 0; i < addedQuestions.length; i += 100) {
           const chunk = addedQuestions.slice(i, i + 100).map((q) => ({
             id: q.id,
@@ -2895,7 +2953,7 @@ class BackendService {
     }
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = createFreshSupabaseClient();
       const { data, error } = await client
         .from('syllabus_topics')
         .select('*')
@@ -2944,7 +3002,7 @@ class BackendService {
     };
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = createFreshSupabaseClient();
       const { data, error } = await client
         .from('syllabus_topics')
         .insert([{ id: created.id, parent_subject: cleanParent, topic_name: cleanTopic }])
@@ -2985,7 +3043,7 @@ class BackendService {
     }
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const { error } = await client
         .from('syllabus_topics')
         .update({ topic_name: newName })
@@ -3062,7 +3120,7 @@ class BackendService {
     }
 
     if (isRemoteSupabaseConfigured()) {
-      const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const client = getResilientSupabaseClient(false);
       const { error } = await client
         .from('syllabus_topics')
         .delete()
@@ -3227,7 +3285,7 @@ class BackendService {
     }
     const strId = String(id);
     if (isRemoteSupabaseConfigured()) {
-      const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const supabase = getResilientSupabaseClient(false);
       const { error } = await supabase.from('questions').delete().eq('id', strId);
       if (error) {
         throw new Error(`Failed to delete question from Supabase: ${error.message}`);
@@ -3258,7 +3316,7 @@ class BackendService {
 
     // Remote Supabase chunked delete if configured (never swallow errors silently)
     if (isRemoteSupabaseConfigured()) {
-      const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+      const supabase = getResilientSupabaseClient(false);
       for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
         const chunk = ids.slice(i, i + CHUNK_SIZE);
         const { error } = await supabase.from('questions').delete().in('id', chunk);
@@ -3392,7 +3450,7 @@ class BackendService {
     // Remote Supabase update (strictly whitelisted SQL columns)
     if (isRemoteSupabaseConfigured()) {
       try {
-        const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const supabase = getResilientSupabaseClient(false);
         const sqlPatch: Record<string, any> = {
           ch: updated.ch,
           chapterName: updated.chapterName,
@@ -3491,7 +3549,7 @@ class BackendService {
       // Remote Supabase sync in safe batches of 50
       if (isRemoteSupabaseConfigured()) {
         try {
-          const supabase = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+          const supabase = getResilientSupabaseClient(false);
           for (let i = 0; i < updates.length; i += 50) {
             const chunk = updates.slice(i, i + 50);
             await Promise.all(
@@ -3730,7 +3788,7 @@ class BackendService {
     // 2. Insert into Supabase table student_progress_logs if remote configured
     if (isRemoteSupabaseConfigured()) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         const { error } = await client.from('student_progress_logs').insert([
           {
             student_phone: fullEntry.student_phone,
@@ -3766,7 +3824,7 @@ class BackendService {
     // 1. Fetch remote Supabase logs if configured
     if (isRemoteSupabaseConfigured() && studentIdentifier) {
       try {
-        const client = createClient(SUPABASE_CONFIG.url, SUPABASE_CONFIG.anonKey);
+        const client = getResilientSupabaseClient(false);
         const { data, error } = await client
           .from('student_progress_logs')
           .select('*')

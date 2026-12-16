@@ -8,15 +8,23 @@
 
 export const BACKEND_PROVIDER: 'supabase' | 'firebase' | 'cloud_sync' = 'cloud_sync';
 
+function cleanEnvValue(raw: string | undefined, fallback: string): string {
+  const val = String(raw || '').trim();
+  if (!val || val === 'undefined' || val === 'null') {
+    return fallback;
+  }
+  return val.replace(/\/+$/, '');
+}
+
 export const SUPABASE_CONFIG = {
-  url:
-    process.env.EXPO_PUBLIC_SUPABASE_URL ||
-    process.env.VITE_SUPABASE_URL ||
-    'https://actbsxmvmaiajazgljek.supabase.co',
-  anonKey:
-    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    'sb_publishable_7UPy1gt0PIEcFM10uiFWfQ_PNV6IMew',
+  url: cleanEnvValue(
+    process.env.EXPO_PUBLIC_SUPABASE_URL || process.env.VITE_SUPABASE_URL,
+    'https://actbsxmvmaiajazgljek.supabase.co'
+  ),
+  anonKey: cleanEnvValue(
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY,
+    'sb_publishable_7UPy1gt0PIEcFM10uiFWfQ_PNV6IMew'
+  ),
 };
 
 export const FIREBASE_CONFIG = {
