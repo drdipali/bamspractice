@@ -32,6 +32,9 @@ import {
   FIREBASE_CONFIG,
   isRemoteFirebaseConfigured,
 } from '../config/backendConfig';
+import { sendAdminNotification } from './notifications';
+
+export { sendAdminNotification } from './notifications';
 
 const USERS_STORAGE_KEY = 'bams_cloud_users_v1';
 const STAFF_ACCOUNTS_KEY = 'bams_staff_accounts_v1';
@@ -1349,6 +1352,13 @@ class BackendService {
       }
     }
 
+    void sendAdminNotification('New Student Sign-Up', {
+      email: newUser.email,
+      phone: newUser.phone,
+      name: newUser.name,
+      role: newUser.role,
+    });
+
     return newUser;
   }
 
@@ -1492,6 +1502,14 @@ class BackendService {
 
     await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users));
     await AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(user));
+
+    void sendAdminNotification('New Student Login', {
+      email: user.email,
+      phone: user.phone,
+      name: user.name,
+      role: user.role,
+      username: user.username,
+    });
 
     return user;
   }
@@ -1827,37 +1845,15 @@ class BackendService {
     }
     await AsyncStorage.setItem(USERS_STORAGE_KEY, JSON.stringify(this.users)).catch(() => {});
 
-    // Non-blocking background email alert to Admin via FormSubmit
-    try {
-      const requestedAtIst = `${new Date(nowIso).toLocaleString('en-IN', {
-        timeZone: 'Asia/Kolkata',
-        dateStyle: 'medium',
-        timeStyle: 'short',
-      })} IST`;
-      const studentIdentity = [
-        user.name?.trim(),
-        user.email,
-        user.phone ? `+91 ${user.phone}` : null,
-      ]
-        .filter(Boolean)
-        .join(' • ');
-
-      await fetch('https://formsubmit.co/ajax/dipalichaudhari929@gmail.com', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-        },
-        body: JSON.stringify({
-          _subject: 'New BAMS Practice Access Request',
-          Student: studentIdentity || user.id,
-          Payment_Reference: cleanNote || 'None provided',
-          Requested_At: requestedAtIst,
-        }),
-      });
-    } catch (emailErr) {
-      console.warn('[Backend] Admin email alert failed (non-blocking):', emailErr);
-    }
+    // Non-blocking background Gmail alert to Admin via Web3Forms
+    void sendAdminNotification('Access / Subscription Request', {
+      email: user.email,
+      phone: user.phone,
+      name: user.name,
+      role: user.role,
+      username: user.username,
+      note: cleanNote || 'None provided',
+    });
 
     return { ...user };
   }

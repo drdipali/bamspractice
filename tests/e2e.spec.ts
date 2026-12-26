@@ -51,6 +51,25 @@ async function loginStaffToAdminConsole(page: Page, identifier: string, password
 }
 
 test.describe('BAMS Practice Builder E2E Suite', () => {
+  let capturedWeb3FormsAlerts: any[] = [];
+
+  test.beforeEach(async ({ page }) => {
+    capturedWeb3FormsAlerts = [];
+    await page.route('https://api.web3forms.com/submit', async (route) => {
+      try {
+        const body = JSON.parse(route.request().postData() || '{}');
+        capturedWeb3FormsAlerts.push(body);
+      } catch {
+        // Ignore unparseable bodies in mock
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ success: true }),
+      });
+    });
+  });
+
   test('Test 1 — Student Login & Mobile Layout', async ({ page }) => {
     // Verify at mobile viewport dimensions (390x844)
     await page.setViewportSize({ width: 390, height: 844 });
@@ -538,17 +557,7 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
     );
     expect(loginTestimonialsOverflow).toBe(false);
 
-    // Part C: Locked Student Request Access + FormSubmit Email Alert verification
-
-    let emailPayload: any = null;
-    await page.route('https://formsubmit.co/ajax/dipalichaudhari929@gmail.com', async (route) => {
-      emailPayload = JSON.parse(route.request().postData() || '{}');
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ success: 'true' }),
-      });
-    });
+    // Part C: Locked Student Request Access + Web3Forms Email Alert verification
 
     await page.getByText('Email / Staff', { exact: true }).click();
     await page.getByPlaceholder('e.g. admin@bams.com or staff username').fill('sharma.ayur@bams.com');
@@ -561,10 +570,27 @@ test.describe('BAMS Practice Builder E2E Suite', () => {
 
     await expect(page.getByText('Request sent to Admin!').first()).toBeVisible({ timeout: 10_000 });
     await expect(page.getByText('Request Sent! Waiting for Admin Approval')).toBeVisible();
-    expect(emailPayload).not.toBeNull();
-    expect(emailPayload._subject).toBe('New BAMS Practice Access Request');
-    expect(emailPayload.Student).toContain('sharma.ayur@bams.com');
-    expect(emailPayload.Payment_Reference).toBe('UTR-E2E-112233');
-    expect(emailPayload.Requested_At).toContain('IST');
+
+    const accessAlert = capturedWeb3FormsAlerts.find(
+      (a) => a.subject === '[BAMS Practice] Access / Subscription Request'
+    );
+    expect(accessAlert).toBeTruthy();
+    expect(accessAlert.access_key).toBe('5dc3e221-52c9-4f93-b9d8-ff5cf744f9f2');
+    expect(accessAlert.from_name).toBe('BAMS Practice Alerts');
+    expect(accessAlert.message).toContain('sharma.ayur@bams.com');
+    expect(accessAlert.message).toContain('UTR-E2E-112233');
+    expect(accessAlert.message).toContain('IST');
+
+    const studentLoginAlert = capturedWeb3FormsAlerts.find(
+      (a) => a.subject === '[BAMS Practice] New Student Login' && String(a.message).includes('sharma.ayur@bams.com')
+    );
+    expect(studentLoginAlert).toBeTruthy();
+
+    // Verify Admin/Editor logins earlier in this test never triggered alerts
+    const staffAlerts = capturedWeb3FormsAlerts.filter((a) => {
+      const msg = String(a.message || '').toLowerCase();
+      return msg.includes('admin@bams.com') || msg.includes('editor@bams.editor');
+    });
+    expect(staffAlerts.length).toBe(0);
   });
 });

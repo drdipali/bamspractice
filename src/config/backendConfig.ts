@@ -27,6 +27,15 @@ export const SUPABASE_CONFIG = {
   ),
 };
 
+export const WEB3FORMS_CONFIG = {
+  endpoint: 'https://api.web3forms.com/submit',
+  accessKey: cleanEnvValue(
+    process.env.EXPO_PUBLIC_WEB3FORMS_ACCESS_KEY || process.env.VITE_WEB3FORMS_ACCESS_KEY,
+    '5dc3e221-52c9-4f93-b9d8-ff5cf744f9f2'
+  ),
+  fromName: 'BAMS Practice Alerts',
+};
+
 export const FIREBASE_CONFIG = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY || 'YOUR_FIREBASE_API_KEY',
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN || 'YOUR_PROJECT.firebaseapp.com',

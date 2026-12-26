@@ -37,6 +37,7 @@ import {
   DEFAULT_MOCK_BLUEPRINT,
   matchQuestionToBlueprintSubject,
 } from '../services/backend';
+import { notifyFirstAppVisitOnce } from '../services/notifications';
 
 export interface AppContextType {
   currentUser: UserRecord | null;
@@ -215,6 +216,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         setView((prev) => (prev === 'auth' ? 'auth' : prev));
       }
+
+      notifyFirstAppVisitOnce(
+        user
+          ? {
+              email: user.email,
+              phone: user.phone,
+              name: user.name,
+              role: user.role,
+              username: user.username,
+            }
+          : {}
+      );
 
       const [storedDraft, storedSets, storedBookmarks] = await Promise.all([
         loadDraft(),
